@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {
+import { parseMoney, formatMoneyInput, bankBinFor, calculateInvoice, invoiceIdFor, invoiceStatus, vietQrUrl, monthlyRevenue,
   calculateSettlement, daysUntil, expiringContracts, usernameToEmail,
 } from '../js/logic.js';
 
@@ -40,7 +40,6 @@ assert.equal(extra.extraAmount, 450000);
 
 console.log('logic.test.mjs: OK');
 
-import { calculateInvoice, invoiceIdFor, invoiceStatus, vietQrUrl, monthlyRevenue } from '../js/logic.js';
 const inv = calculateInvoice({ rent: 2500000, electricPrice: 3500, waterPrice: 15000, monthlyServiceFee: 100000, initialElectricReading: 1200, initialWaterReading: 80 },
   { garbageFee: 30000, wifiFee: 50000 }, { electricNew: 1300, waterNew: 90 });
 assert.equal(inv.electricAmount, 350000); assert.equal(inv.waterAmount, 150000);
@@ -52,3 +51,9 @@ assert.equal(invoiceStatus(100, 0), 'unpaid'); assert.equal(invoiceStatus(100, 4
 assert.ok(vietQrUrl({ bankBin: '970436', bankAccount: '123456', accountHolder: 'A' }, 1000, 'P101').includes('970436-123456'));
 assert.equal(monthlyRevenue([{ period: '2026-12', total: 10 }], [{ paidAt: '2026-12-05', amount: 7 }], 1, new Date('2026-12-15'))[0].collected, 7);
 console.log('phase2-3 logic: OK');
+
+assert.equal(parseMoney('3.000.000'), 3000000);
+assert.equal(formatMoneyInput(3000000), '3.000.000');
+assert.equal(bankBinFor('Vietcombank'), '970436');
+assert.equal(bankBinFor('MB Bank'), '970422');
+console.log('money/bank: OK');

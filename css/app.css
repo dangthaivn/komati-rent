@@ -91,3 +91,11 @@ th,td{padding:12px 13px;border-bottom:1px solid var(--line);text-align:left;vert
   .qr-box img{width:150px;height:150px}
   @page{size:A4;margin:10mm}
 }
+.modal{position:relative}.modal-wide{width:min(1180px,100%)}
+.modal-x{position:absolute;top:12px;right:14px;width:36px;height:36px;border:0;border-radius:50%;background:#eef4f2;font-size:22px;line-height:1;cursor:pointer;color:var(--text)}
+.member-row{display:grid;grid-template-columns:1.4fr 1fr 1.2fr 150px 40px;gap:8px;margin:8px 0}
+.member-remove{padding:0}
+.meter-table{min-width:1080px}.meter-table td{vertical-align:middle}.nowrap{white-space:nowrap}.meter-note{min-width:160px}
+.contract-paper{background:#fff;border:1px solid var(--line);border-radius:14px;padding:28px 34px;font-family:"Times New Roman",serif;font-size:17px;line-height:1.55;max-height:62dvh;overflow:auto}
+.contract-paper p{margin:4px 0}.contract-paper .center{text-align:center}.contract-paper .contract-title{font-size:21px;font-weight:700;margin:14px 0}
+@media(max-width:900px){.member-row{grid-template-columns:1fr 1fr}.contract-paper{padding:18px}}

@@ -37,6 +37,28 @@ export function expiringContracts(contracts = [], days = 30, today = new Date())
     .sort((a, b) => daysUntil(a.endDate, today) - daysUntil(b.endDate, today));
 }
 
+export function parseMoney(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  const digits = String(value ?? '').replace(/[^0-9-]/g, '');
+  const n = Number(digits);
+  return Number.isFinite(n) ? n : 0;
+}
+export function formatMoneyInput(value) {
+  const n = parseMoney(value);
+  return n ? new Intl.NumberFormat('vi-VN').format(n) : (String(value ?? '').trim() === '0' ? '0' : '');
+}
+export const BANKS = [
+  ['Vietcombank', '970436'], ['BIDV', '970418'], ['VietinBank', '970415'],
+  ['Agribank', '970405'], ['MB Bank', '970422'], ['Techcombank', '970407'],
+  ['ACB', '970416'], ['VPBank', '970432'], ['TPBank', '970423'],
+  ['Sacombank', '970403'], ['HDBank', '970437'], ['VIB', '970441'],
+  ['SHB', '970443'], ['MSB', '970426'], ['OCB', '970448'], ['Eximbank', '970431'],
+  ['SeABank', '970440'], ['LPBank', '970449'], ['Nam A Bank', '970428'],
+  ['ABBank', '970425'], ['Viet Capital Bank', '970454'], ['KienlongBank', '970452'],
+];
+export function bankBinFor(name) {
+  return BANKS.find(([n]) => n.toLowerCase() === String(name || '').trim().toLowerCase())?.[1] || '';
+}
 export function money(value) {
   const amount = Number(value || 0);
   return `${new Intl.NumberFormat('vi-VN').format(Math.round(amount))}đ`;
@@ -49,8 +71,8 @@ export function calculateSettlement(contract, input = {}) {
   const waterUsed = Math.max(0, finalWater - Number(contract.initialWaterReading || 0));
   const electricAmount = electricUsed * Number(contract.electricPrice || 0);
   const waterAmount = waterUsed * Number(contract.waterPrice || 0);
-  const deductions = Math.max(0, Number(input.deductions || 0));
-  const otherCharges = Math.max(0, Number(input.otherCharges || 0));
+  const deductions = Math.max(0, parseMoney(input.deductions));
+  const otherCharges = Math.max(0, parseMoney(input.otherCharges));
   const deposit = Math.max(0, Number(contract.deposit || 0));
   const totalCharges = electricAmount + waterAmount + deductions + otherCharges;
   const balance = deposit - totalCharges; // >0 hoàn cọc, <0 thu thêm
@@ -106,8 +128,8 @@ export function calculateInvoice(contract, settings = {}, input = {}) {
   const electricNew = Number(input.electricNew ?? electricOld);
   const waterNew = Number(input.waterNew ?? waterOld);
   const meterReplaced = Boolean(input.meterReplaced);
-  if (!meterReplaced && electricNew < electricOld) throw new Error('Chỉ số điện mới nhỏ hơn chỉ số cũ. Nếu thay đồng hồ, hãy tích chọn Thay đồng hồ và ghi chú.');
-  if (!meterReplaced && waterNew < waterOld) throw new Error('Chỉ số nước mới nhỏ hơn chỉ số cũ. Nếu thay đồng hồ, hãy tích chọn Thay đồng hồ và ghi chú.');
+  if (!meterReplaced && electricNew < electricOld) throw new Error('Chỉ số điện mới nhỏ hơn chỉ số cũ. Vui lòng kiểm tra lại chỉ số.');
+  if (!meterReplaced && waterNew < waterOld) throw new Error('Chỉ số nước mới nhỏ hơn chỉ số cũ. Vui lòng kiểm tra lại chỉ số.');
   if (meterReplaced && !String(input.meterNote || '').trim()) throw new Error('Thay đồng hồ bắt buộc nhập ghi chú.');
   const electricUsed = meterReplaced ? Math.max(0, Number(input.electricUsedOverride ?? electricNew)) : electricNew - electricOld;
   const waterUsed = meterReplaced ? Math.max(0, Number(input.waterUsedOverride ?? waterNew)) : waterNew - waterOld;
@@ -116,14 +138,14 @@ export function calculateInvoice(contract, settings = {}, input = {}) {
   const waterPrice = Number(contract.waterPrice ?? settings.defaultWaterPrice ?? 0);
   const electricAmount = Math.round(electricUsed * electricPrice);
   const waterAmount = Math.round(waterUsed * waterPrice);
-  const serviceFee = Number(contract.monthlyServiceFee ?? settings.defaultServiceFee ?? 0);
-  const garbageFee = Number(settings.garbageFee || 0);
-  const wifiFee = Number(settings.wifiFee || 0);
-  const otherFee = Math.max(0, Number(input.otherFee || 0));
+  const serviceFee = parseMoney(contract.monthlyServiceFee ?? settings.defaultServiceFee ?? 0);
+  const garbageFee = Math.max(0, parseMoney(input.garbageFee ?? contract.cleaningFee ?? settings.garbageFee ?? 0));
+  const wifiFee = Math.max(0, parseMoney(input.wifiFee ?? contract.wifiFee ?? settings.wifiFee ?? 0));
+  const otherFee = Math.max(0, parseMoney(input.otherFee));
   const total = rent + electricAmount + waterAmount + serviceFee + garbageFee + wifiFee + otherFee;
   return { electricOld, electricNew, electricUsed, electricPrice, electricAmount,
     waterOld, waterNew, waterUsed, waterPrice, waterAmount,
-    rent, serviceFee, garbageFee, wifiFee, otherFee, total, meterReplaced,
+    rent, serviceFee, garbageFee, cleaningFee: garbageFee, wifiFee, otherFee, total, meterReplaced, note: String(input.note || '').trim(),
     meterNote: String(input.meterNote || '').trim() };
 }
 

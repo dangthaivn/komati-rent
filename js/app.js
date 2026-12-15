@@ -1,8 +1,8 @@
 import { firebaseConfig, isFirebaseConfigured } from './firebase-config.js';
 import {
-  calculateInvoice, calculateSettlement, contractStatusLabel, currentPeriod, daysUntil,
-  escapeHtml, expiringContracts, invoiceIdFor, invoiceStatus, invoiceStatusLabel, money,
-  monthlyRevenue, periodLabel, roomStatusLabel, ticketStatusLabel, usernameToEmail, vietQrUrl,
+  BANKS, bankBinFor, calculateInvoice, calculateSettlement, contractStatusLabel, currentPeriod, daysUntil,
+  escapeHtml, expiringContracts, formatMoneyInput, invoiceIdFor, invoiceStatus, invoiceStatusLabel, money,
+  monthlyRevenue, parseMoney, periodLabel, roomStatusLabel, ticketStatusLabel, usernameToEmail, vietQrUrl,
 } from './logic.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -146,14 +146,25 @@ const statusBadge = (status) => {
 };
 const dateText = (value) => value ? new Date(`${String(value).slice(0, 10)}T00:00:00`).toLocaleDateString('vi-VN') : '—';
 
-function openModal(html) {
-  modalRoot.innerHTML = `<div class="modal-backdrop" data-action="backdrop"><section class="modal" role="dialog" aria-modal="true">${html}</section></div>`;
-  modalRoot.querySelector('input,select,textarea,button')?.focus();
+function openModal(html, wide = false) {
+  // Không đóng khi bấm ra vùng tối: chỉ đóng bằng nút Hủy/Đóng hoặc dấu X.
+  modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal${wide ? ' modal-wide' : ''}" role="dialog" aria-modal="true">
+    <button type="button" class="modal-x" data-action="close-modal" aria-label="Đóng">×</button>${html}</section></div>`;
+  modalRoot.querySelector('input,select,textarea')?.focus();
 }
 function closeModal() { modalRoot.innerHTML = ''; }
+const MONEY_FIELDS = new Set(['defaultElectricPrice','defaultWaterPrice','defaultServiceFee','garbageFee','wifiFee',
+  'amount','otherFee','repairCost','baseRent','deposit','rent','electricPrice','waterPrice','monthlyServiceFee',
+  'cleaningFee','deductions','otherCharges']);
 function field(label, name, value = '', attrs = '', type = 'text') {
+  if (MONEY_FIELDS.has(name)) {
+    const cleanAttrs = attrs.replace(/min="[^"]*"/g, '').trim();
+    return `<div class="field"><label>${esc(label)}</label><input class="input money-input" name="${name}" type="text" inputmode="numeric" autocomplete="off" value="${esc(formatMoneyInput(value))}" ${cleanAttrs}></div>`;
+  }
   return `<div class="field"><label>${esc(label)}</label><input class="input" name="${name}" type="${type}" value="${esc(value)}" ${attrs}></div>`;
 }
+const moneyInputHtml = (name, value, disabled = '') =>
+  `<input class="input meter-input money-input" name="${name}" type="text" inputmode="numeric" autocomplete="off" value="${esc(formatMoneyInput(value))}" ${disabled}>`;
 function selectField(label, name, options, value = '') {
   return `<div class="field"><label>${esc(label)}</label><select class="input" name="${name}">${options.map(([v, text]) => `<option value="${esc(v)}" ${String(v) === String(value) ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></div>`;
 }
@@ -224,9 +235,17 @@ function renderForceChangePassword() {
 
 async function changePassword(event, firstTime = false) {
   event.preventDefault();
-  const form = new FormData(event.currentTarget);
-  const password = String(form.get('password'));
-  if (password !== String(form.get('confirm'))) return toast('Hai mật khẩu chưa khớp.', 'error');
+  const formEl = event.currentTarget;
+  const form = new FormData(formEl);
+  const password = String(form.get('password') || '');
+  const button = formEl.querySelector('button[type="submit"]');
+  const oldText = button?.textContent;
+  if (password.length < 6) return toast('Mật khẩu mới phải có ít nhất 6 ký tự.', 'error');
+  if (password !== String(form.get('confirm') || '')) return toast('Hai mật khẩu mới chưa khớp.', 'error');
+  if (formEl.querySelector('[name="currentPassword"]') && !String(form.get('currentPassword') || '')) {
+    return toast('Vui lòng nhập mật khẩu cũ.', 'error');
+  }
+  if (button) { button.disabled = true; button.textContent = 'Đang đổi mật khẩu…'; }
   try {
     const currentPassword = String(form.get('currentPassword') || '');
     if (currentPassword) {
@@ -238,12 +257,15 @@ async function changePassword(event, firstTime = false) {
       mustChangePassword: false, passwordChangedAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     });
     state.profile.mustChangePassword = false;
-    toast(firstTime ? 'Đã đổi mật khẩu. Chào mừng bạn vào app.' : 'Đã đổi mật khẩu.');
+    toast(firstTime ? 'Đã đổi mật khẩu. Chào mừng bạn vào app.' : 'Đã đổi mật khẩu thành công.');
+    formEl.reset();
     await loadData(); render();
   } catch (error) {
     toast(error.code?.includes('requires-recent-login')
       ? 'Phiên đăng nhập đã cũ. Vui lòng đăng xuất, đăng nhập lại rồi đổi mật khẩu.'
       : friendlyAuthError(error), 'error');
+  } finally {
+    if (button && document.contains(button)) { button.disabled = false; button.textContent = oldText; }
   }
 }
 
@@ -372,7 +394,8 @@ function adminRooms() {
 function adminContracts() {
   return `
   <div class="toolbar"><span class="muted">${state.contracts.filter((c) => c.status === 'active').length} hợp đồng đang hiệu lực · ${expiringContracts(state.contracts, 30).length} sắp hết hạn trong 30 ngày</span>
-  <span class="spacer"></span><button class="btn primary" data-action="contract-sign">+ Ký hợp đồng mới</button></div>
+  <span class="spacer"></span><button class="btn soft" data-action="contract-template">Tải hợp đồng mẫu</button>
+  <button class="btn primary" data-action="contract-sign">+ Ký hợp đồng mới</button></div>
   ${state.contracts.length ? `<div class="table-wrap"><table><thead><tr><th>Phòng</th><th>Người đại diện</th><th>Thời hạn</th><th>Tiền phòng / Cọc</th><th>Điện · Nước</th><th>Trạng thái</th><th></th></tr></thead>
   <tbody>${state.contracts.map((c) => `<tr>
     <td><b>${esc(roomById(c.roomId)?.code || c.roomId)}</b></td>
@@ -382,7 +405,8 @@ function adminContracts() {
     <td>${money(c.electricPrice)}/kWh<div class="muted small">${money(c.waterPrice)}/m³</div></td>
     <td><span class="badge ${c.status === 'active' ? '' : 'gray'}">${contractStatusLabel(c.status)}</span>
     ${c.settlement ? `<div class="muted small">${c.settlement.refundAmount ? `Hoàn cọc ${money(c.settlement.refundAmount)}` : c.settlement.extraAmount ? `Thu thêm ${money(c.settlement.extraAmount)}` : 'Không hoàn/thu thêm'}</div>` : ''}</td>
-    <td>${c.status === 'active' ? `<button class="btn warn" data-action="contract-liquidate" data-id="${c.id}">Thanh lý</button>` : ''}</td>
+    <td><button class="btn soft" data-action="contract-view" data-id="${c.id}">Xem hợp đồng</button>
+    ${c.status === 'active' ? `<button class="btn warn" data-action="contract-liquidate" data-id="${c.id}">Thanh lý</button>` : ''}</td>
   </tr>`).join('')}</tbody></table></div>` : '<div class="empty">Chưa có hợp đồng nào.</div>'}`;
 }
 
@@ -427,16 +451,15 @@ function adminSettings() {
     ${field('Đơn giá điện mặc định (đ/kWh)', 'defaultElectricPrice', s.defaultElectricPrice ?? 3500, 'required min="0"', 'number')}
     ${field('Đơn giá nước mặc định (đ/m³)', 'defaultWaterPrice', s.defaultWaterPrice ?? 15000, 'required min="0"', 'number')}
     ${field('Phí dịch vụ mặc định/tháng', 'defaultServiceFee', s.defaultServiceFee ?? 100000, 'required min="0"', 'number')}
-    ${field('Phí rác/tháng', 'garbageFee', s.garbageFee ?? 0, 'required min="0"', 'number')}
+    ${field('Phí vệ sinh/tháng', 'garbageFee', s.garbageFee ?? 0, 'required min="0"', 'number')}
     ${field('Phí wifi/tháng', 'wifiFee', s.wifiFee ?? 0, 'required min="0"', 'number')}
     ${field('Ngày chốt số hằng tháng', 'dueDay', s.dueDay ?? 5, 'required min="1" max="28"', 'number')}
     <div class="field full"><h3>Ngân hàng nhận chuyển khoản (VietQR)</h3></div>
-    ${field('Mã BIN ngân hàng (VD Vietcombank 970436)', 'bankBin', s.bankBin || '', 'inputmode="numeric" placeholder="970436"')}
-    ${field('Tên ngân hàng', 'bankName', s.bankName || '', 'placeholder="Vietcombank"')}
+    ${selectField('Ngân hàng', 'bankName', [['', '— Chọn ngân hàng —'], ...BANKS.map(([name]) => [name, name])], s.bankName || '')}
     ${field('Số tài khoản', 'bankAccount', s.bankAccount || '', 'inputmode="numeric"')}
     ${field('Tên chủ tài khoản (không dấu)', 'accountHolder', s.accountHolder || '')}
   </div><button class="btn primary" type="submit">Lưu cài đặt</button>
-  ${vietQrUrl(s, 0, 'KOMATI RENT') ? `<div class="qr-box"><img alt="VietQR mẫu" src="${esc(vietQrUrl(s, 0, 'KOMATI RENT'))}"><span>${esc(s.bankName || '')} · ${esc(s.bankAccount || '')}<br>${esc(s.accountHolder || '')}</span></div>` : '<p class="muted small">Nhập BIN + số tài khoản để hóa đơn tự hiện mã VietQR đúng số tiền.</p>'}
+  ${vietQrUrl(s, 0, 'KOMATI RENT') ? `<div class="qr-box"><img alt="VietQR mẫu" src="${esc(vietQrUrl(s, 0, 'KOMATI RENT'))}"><span>${esc(s.bankName || '')} · ${esc(s.bankAccount || '')}<br>${esc(s.accountHolder || '')}</span></div>` : '<p class="muted small">Chọn ngân hàng + nhập số tài khoản để hóa đơn tự hiện mã VietQR đúng số tiền.</p>'}
   </form></article>
   <div>
   <article class="card"><h2>Đổi mật khẩu Admin</h2><p class="muted">Bắt buộc nhập mật khẩu cũ để xác thực lại trước khi lưu mật khẩu mới.</p>
@@ -532,7 +555,7 @@ function invoiceDetailHtml(i, isAdmin) {
   const rows = [
     ['Tiền phòng', i.rent], [`Điện ${i.electricOld} → ${i.electricNew} (${i.electricUsed} kWh × ${money(i.electricPrice)})`, i.electricAmount],
     [`Nước ${i.waterOld} → ${i.waterNew} (${i.waterUsed} m³ × ${money(i.waterPrice)})`, i.waterAmount],
-    ['Phí dịch vụ', i.serviceFee], ['Phí rác', i.garbageFee], ['Phí wifi', i.wifiFee], ['Khoản khác', i.otherFee],
+    ['Phí dịch vụ', i.serviceFee], ['Phí vệ sinh', i.garbageFee], ['Phí wifi', i.wifiFee], ['Khoản khác', i.otherFee],
   ].filter(([, v]) => Number(v || 0) !== 0);
   return `<div class="detail-grid">
     <div class="detail"><span>Phòng / kỳ</span><b>${esc(room?.code || i.roomId)} · ${periodLabel(i.period)}</b></div>
@@ -540,7 +563,7 @@ function invoiceDetailHtml(i, isAdmin) {
     <div class="detail"><span>Tổng hóa đơn</span><b>${money(i.total)}</b></div>
     <div class="detail"><span>Đã thu / còn nợ</span><b>${money(i.paidAmount)} / ${money(invoiceDebt(i))}</b></div></div>
     <div class="list">${rows.map(([n, v]) => `<div class="list-item"><span>${esc(n)}</span><b>${money(v)}</b></div>`).join('')}</div>
-    ${i.meterReplaced ? `<div class="alert warn">Thay đồng hồ: ${esc(i.meterNote || '')}</div>` : ''}
+    ${i.note ? `<div class="alert info">Ghi chú: ${esc(i.note)}</div>` : ''}
     ${invoiceDebt(i) > 0 ? qrHtml(i, invoiceDebt(i)) : '<div class="alert info">Hóa đơn đã thu đủ.</div>'}
     <h3>Lịch sử thu tiền</h3>
     ${invoicePayments(i.id).length ? `<div class="list">${invoicePayments(i.id).map((pay) => `<div class="list-item"><div><b>${money(pay.amount)}</b> · ${pay.method === 'transfer' ? 'Chuyển khoản' : 'Tiền mặt'}<div class="muted small">${dateText(pay.paidAt)} ${esc(pay.note || '')}</div></div>
@@ -576,21 +599,26 @@ function meterEntryForm() {
   if (!occupied.length) return toast('Chưa có phòng đang thuê.', 'error');
   const period = state.period;
   openModal(`<h2>Chốt điện nước ${periodLabel(period)}</h2>
-  <p class="muted">Chỉ số cũ tự lấy từ hóa đơn tháng trước (hoặc chỉ số đầu hợp đồng). Phòng đã có hóa đơn tháng này sẽ bị khóa, không tạo trùng.</p>
-  <form id="meter-form"><div class="table-wrap"><table style="min-width:760px"><thead><tr><th>Phòng</th><th>Điện cũ → mới</th><th>Nước cũ → mới</th><th>Khoản khác</th><th>Thay đồng hồ</th></tr></thead><tbody>
+  <p class="muted">Chỉ số cũ tự lấy từ hóa đơn tháng trước (hoặc chỉ số đầu hợp đồng). Phí vệ sinh/wifi điền sẵn từ hợp đồng/cài đặt, sửa trực tiếp từng dòng được. Phòng đã có hóa đơn tháng này bị khóa, không tạo trùng.</p>
+  <form id="meter-form"><div class="table-wrap"><table class="meter-table"><thead><tr>
+    <th>Phòng</th><th>Điện cũ → mới</th><th>Nước cũ → mới</th><th>Phí vệ sinh</th><th>Wifi</th><th>Chi phí khác</th><th>Ghi chú</th></tr></thead><tbody>
   ${occupied.map((room) => {
     const contract = activeContractForRoom(room.id);
     const old = previousReadings(contract, period);
     const exists = state.invoices.some((i) => i.id === invoiceIdFor(room.id, period));
+    const dis = exists ? 'disabled' : '';
+    const cleaning = contract.cleaningFee ?? state.settings.garbageFee ?? 0;
+    const wifi = contract.wifiFee ?? state.settings.wifiFee ?? 0;
     return `<tr><td><b>${esc(room.code)}</b>${exists ? '<div><span class="badge amber">Đã có hóa đơn</span></div>' : ''}</td>
-    <td>${old.electricOld} → <input class="input meter-input" name="e_${room.id}" type="number" step="0.01" min="0" value="${old.electricOld}" ${exists ? 'disabled' : ''}></td>
-    <td>${old.waterOld} → <input class="input meter-input" name="w_${room.id}" type="number" step="0.01" min="0" value="${old.waterOld}" ${exists ? 'disabled' : ''}></td>
-    <td><input class="input meter-input" name="o_${room.id}" type="number" min="0" value="0" ${exists ? 'disabled' : ''}></td>
-    <td><label><input type="checkbox" name="m_${room.id}" ${exists ? 'disabled' : ''}> Thay đồng hồ</label>
-    <input class="input" name="n_${room.id}" placeholder="Ghi chú bắt buộc nếu thay" ${exists ? 'disabled' : ''}></td></tr>`;
+    <td class="nowrap">${old.electricOld} → <input class="input meter-input" name="e_${room.id}" type="number" step="0.01" min="0" value="${old.electricOld}" ${dis}></td>
+    <td class="nowrap">${old.waterOld} → <input class="input meter-input" name="w_${room.id}" type="number" step="0.01" min="0" value="${old.waterOld}" ${dis}></td>
+    <td>${moneyInputHtml(`c_${room.id}`, cleaning, dis)}</td>
+    <td>${moneyInputHtml(`wf_${room.id}`, wifi, dis)}</td>
+    <td>${moneyInputHtml(`o_${room.id}`, 0, dis)}</td>
+    <td><input class="input meter-note" name="n_${room.id}" placeholder="Ghi chú" ${dis}></td></tr>`;
   }).join('')}</tbody></table></div>
   <div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
-  <button class="btn primary" type="submit">Tạo hóa đơn</button></div></form>`);
+  <button class="btn primary" type="submit">Tạo hóa đơn</button></div></form>`, true);
   $('#meter-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget));
@@ -603,8 +631,8 @@ function meterEntryForm() {
         const old = previousReadings(contract, period);
         const calc = calculateInvoice(contract, state.settings, {
           ...old, electricNew: Number(data[`e_${room.id}`]), waterNew: Number(data[`w_${room.id}`]),
-          otherFee: Number(data[`o_${room.id}`] || 0), meterReplaced: Boolean(data[`m_${room.id}`]),
-          meterNote: data[`n_${room.id}`] || '',
+          garbageFee: parseMoney(data[`c_${room.id}`]), wifiFee: parseMoney(data[`wf_${room.id}`]),
+          otherFee: parseMoney(data[`o_${room.id}`]), note: data[`n_${room.id}`] || '',
         });
         writes.push({ collection: 'invoices', id, data: {
           roomId: room.id, contractId: contract.id, period, representativeName: contract.representativeName || '',
@@ -649,7 +677,7 @@ function paymentForm(invoice, payment = null) {
   $('#payment-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget));
-    const amount = Number(data.amount);
+    const amount = parseMoney(data.amount);
     const maxAllowed = debt + (payment ? Number(payment.amount) : 0);
     if (!(amount > 0) || amount > maxAllowed) return toast(`Số tiền phải từ 1 đến ${money(maxAllowed)}.`, 'error');
     const id = payment?.id || uid();
@@ -672,9 +700,10 @@ function invoiceEditForm(invoice) {
     ${field('Chỉ số điện mới', 'electricNew', invoice.electricNew, 'required min="0" step="0.01"', 'number')}
     ${field('Chỉ số nước cũ', 'waterOld', invoice.waterOld, 'required min="0" step="0.01"', 'number')}
     ${field('Chỉ số nước mới', 'waterNew', invoice.waterNew, 'required min="0" step="0.01"', 'number')}
-    ${field('Khoản khác', 'otherFee', invoice.otherFee || 0, 'required min="0"', 'number')}
-    <label class="field"><input type="checkbox" name="meterReplaced" ${invoice.meterReplaced ? 'checked' : ''}> Thay đồng hồ</label>
-    <div class="field full"><label>Ghi chú thay đồng hồ</label><input class="input" name="meterNote" value="${esc(invoice.meterNote || '')}"></div>
+    ${field('Phí vệ sinh', 'garbageFee', invoice.garbageFee || 0, 'required', 'number')}
+    ${field('Phí wifi', 'wifiFee', invoice.wifiFee || 0, 'required', 'number')}
+    ${field('Chi phí khác', 'otherFee', invoice.otherFee || 0, 'required', 'number')}
+    <div class="field full"><label>Ghi chú</label><input class="input" name="note" value="${esc(invoice.note || '')}"></div>
   </div><div class="modal-actions">
     ${Number(invoice.paidAmount || 0) === 0 ? `<button type="button" class="btn danger" data-action="invoice-delete" data-id="${invoice.id}">Xóa hóa đơn</button>` : ''}
     <button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
@@ -685,10 +714,11 @@ function invoiceEditForm(invoice) {
     try {
       const calc = calculateInvoice({ ...contract, rent: invoice.rent, electricPrice: invoice.electricPrice,
         waterPrice: invoice.waterPrice, monthlyServiceFee: invoice.serviceFee },
-        { garbageFee: invoice.garbageFee, wifiFee: invoice.wifiFee },
+        {},
         { electricOld: Number(data.electricOld), electricNew: Number(data.electricNew),
-          waterOld: Number(data.waterOld), waterNew: Number(data.waterNew), otherFee: Number(data.otherFee),
-          meterReplaced: Boolean(data.meterReplaced), meterNote: data.meterNote });
+          waterOld: Number(data.waterOld), waterNew: Number(data.waterNew),
+          garbageFee: parseMoney(data.garbageFee), wifiFee: parseMoney(data.wifiFee),
+          otherFee: parseMoney(data.otherFee), note: data.note });
       if (calc.total < Number(invoice.paidAmount || 0)) throw new Error('Tổng mới nhỏ hơn số đã thu. Hãy sửa giao dịch thu tiền trước.');
       await applyWrites([{ collection: 'invoices', id: invoice.id, data: {
         ...calc, status: invoiceStatus(calc.total, invoice.paidAmount), updatedBy: state.profile.id,
@@ -715,7 +745,7 @@ function reportRows() {
     'Phòng': roomById(i.roomId)?.code || i.roomId, 'Kỳ': i.period, 'Người đại diện': i.representativeName || '',
     'Tiền phòng': i.rent, 'Điện (kWh)': i.electricUsed, 'Tiền điện': i.electricAmount,
     'Nước (m³)': i.waterUsed, 'Tiền nước': i.waterAmount, 'Dịch vụ': i.serviceFee,
-    'Rác': i.garbageFee || 0, 'Wifi': i.wifiFee || 0, 'Khác': i.otherFee || 0,
+    'Vệ sinh': i.garbageFee || 0, 'Wifi': i.wifiFee || 0, 'Khác': i.otherFee || 0,
     'Tổng': i.total, 'Đã thu': i.paidAmount, 'Còn nợ': invoiceDebt(i), 'Trạng thái': invoiceStatusLabel(i.status),
   }));
 }
@@ -828,11 +858,99 @@ function ticketUpdateForm(ticket) {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget));
     await applyWrites([{ collection: 'maintenanceTickets', id: ticket.id, data: {
-      status: data.status, repairCost: Number(data.repairCost || 0), adminNote: data.adminNote.trim(),
+      status: data.status, repairCost: parseMoney(data.repairCost), adminNote: data.adminNote.trim(),
       updatedBy: state.profile.id,
     } }]);
     closeModal(); render(); toast('Đã cập nhật phiếu báo hỏng.');
   });
+}
+
+/* ---------------- Hợp đồng: xem / in / tải Word ---------------- */
+function contractLines(contract = null) {
+  const room = contract ? roomById(contract.roomId) : null;
+  const members = contract ? state.occupants.filter((o) => o.contractId === contract.id && o.status === 'active') : [];
+  const rep = members.find((o) => o.isRepresentative);
+  const others = members.filter((o) => !o.isRepresentative);
+  const v = (x, fallback = '………………………………') => (x === 0 || x ? String(x) : fallback);
+  const mv = (x) => (x === 0 || x ? money(x) : '………………………………');
+  return [
+    'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', 'Độc lập – Tự do – Hạnh phúc', '',
+    'HỢP ĐỒNG THUÊ PHÒNG TRỌ', '',
+    `Hôm nay, ngày ${new Date().toLocaleDateString('vi-VN')}, tại ${v(state.settings.houseName, 'KOMATI Rent')}${state.settings.address ? `, ${state.settings.address}` : ''}, chúng tôi gồm:`, '',
+    'BÊN CHO THUÊ (Bên A): Chủ nhà trọ ' + v(state.settings.houseName, 'KOMATI Rent') + (state.settings.address ? ` — ${state.settings.address}` : '') + '.',
+    `BÊN THUÊ (Bên B): Ông/Bà ${v(contract?.representativeName)} — Số điện thoại: ${v(contract?.representativePhone)} — CCCD: ${v(rep?.cccdMasked)}.`,
+    ...(others.length ? ['Thành viên ở chung:', ...others.map((o, i) =>
+      `  ${i + 1}. ${o.fullName} — SĐT: ${v(o.phone, '—')} — CCCD: ${v(o.cccdMasked, '—')} — Ngày vào ở: ${dateText(o.moveInDate)}`)] : []),
+    '', 'Hai bên thỏa thuận ký hợp đồng thuê phòng trọ với các điều khoản sau:', '',
+    `Điều 1. Phòng thuê: Phòng ${v(room?.code)}${room?.floor ? `, tầng ${room.floor}` : ''}${room?.area ? `, diện tích ${room.area} m²` : ''}.`,
+    `Điều 2. Thời hạn thuê: từ ngày ${contract ? dateText(contract.startDate) : '………………'} đến ngày ${contract ? dateText(contract.endDate) : '………………'}.`,
+    `Điều 3. Giá thuê: ${mv(contract?.rent)}/tháng. Tiền đặt cọc: ${mv(contract?.deposit)}.`,
+    `Điều 4. Đơn giá điện: ${mv(contract?.electricPrice)}/kWh (chỉ số đầu: ${v(contract?.initialElectricReading, '…………')}); đơn giá nước: ${mv(contract?.waterPrice)}/m³ (chỉ số đầu: ${v(contract?.initialWaterReading, '…………')}).`,
+    `Điều 5. Phí dịch vụ: ${mv(contract?.monthlyServiceFee)}/tháng; phí vệ sinh: ${mv(contract?.cleaningFee ?? state.settings.garbageFee)}/tháng; phí wifi: ${mv(contract?.wifiFee ?? state.settings.wifiFee)}/tháng.`,
+    'Điều 6. Bên B thanh toán tiền thuê và các khoản phí hằng tháng đúng hạn theo hóa đơn của Bên A; giữ gìn vệ sinh, trật tự chung và tài sản trong phòng.',
+    'Điều 7. Khi chấm dứt hợp đồng, hai bên đối chiếu chỉ số điện/nước cuối kỳ, khấu trừ hư hỏng (nếu có) và hoàn trả tiền cọc theo thỏa thuận.',
+    'Điều 8. Hợp đồng được lập thành 02 bản, mỗi bên giữ 01 bản và có giá trị như nhau.', '',
+    'BÊN CHO THUÊ (Ký, ghi rõ họ tên)          BÊN THUÊ (Ký, ghi rõ họ tên)', '', '',
+    '………………………………                    ………………………………',
+  ];
+}
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n; for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0;
+});
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (const b of bytes) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function zipStore(files) {
+  const enc = new TextEncoder(); const chunks = []; const central = []; let offset = 0;
+  for (const [name, text] of files) {
+    const nameBytes = enc.encode(name); const data = enc.encode(text); const crc = crc32(data);
+    const head = new DataView(new ArrayBuffer(30));
+    head.setUint32(0, 0x04034b50, true); head.setUint16(4, 20, true); head.setUint16(8, 0x0800, true);
+    head.setUint32(14, crc, true); head.setUint32(18, data.length, true); head.setUint32(22, data.length, true);
+    head.setUint16(26, nameBytes.length, true);
+    chunks.push(new Uint8Array(head.buffer), nameBytes, data);
+    const cen = new DataView(new ArrayBuffer(46));
+    cen.setUint32(0, 0x02014b50, true); cen.setUint16(4, 20, true); cen.setUint16(6, 20, true);
+    cen.setUint16(10, 0x0800, true); cen.setUint32(16, crc, true);
+    cen.setUint32(20, data.length, true); cen.setUint32(24, data.length, true);
+    cen.setUint16(28, nameBytes.length, true); cen.setUint32(42, offset, true);
+    central.push(new Uint8Array(cen.buffer), nameBytes);
+    offset += 30 + nameBytes.length + data.length;
+  }
+  const centralSize = central.reduce((s, c) => s + c.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, centralSize, true); end.setUint32(16, offset, true);
+  return new Blob([...chunks, ...central, new Uint8Array(end.buffer)],
+    { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+}
+function downloadContractDocx(contract = null) {
+  const xmlEsc = (s) => esc(s);
+  const paras = contractLines(contract).map((line, i) => {
+    const bold = i < 4 || line.startsWith('Điều') || line.startsWith('BÊN');
+    const center = i < 4;
+    return `<w:p>${center ? '<w:pPr><w:jc w:val="center"/></w:pPr>' : ''}<w:r><w:rPr>${bold ? '<w:b/>' : ''}<w:sz w:val="26"/></w:rPr><w:t xml:space="preserve">${xmlEsc(line)}</w:t></w:r></w:p>`;
+  }).join('');
+  const blob = zipStore([
+    ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'],
+    ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
+    ['word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paras}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:bottom="1134" w:left="1417" w:right="1417"/></w:sectPr></w:body></w:document>`],
+  ]);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = contract ? `hop-dong-phong-${roomById(contract.roomId)?.code || contract.id}.docx` : 'hop-dong-thue-tro-mau.docx';
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function contractViewModal(contract) {
+  openModal(`<h2>Hợp đồng phòng ${esc(roomById(contract.roomId)?.code || '')}</h2>
+  <div class="contract-paper">${contractLines(contract).map((line, i) =>
+    `<p class="${i < 4 ? 'center' : ''} ${i === 3 ? 'contract-title' : ''}">${esc(line) || '&nbsp;'}</p>`).join('')}</div>
+  <div class="modal-actions">
+    <button class="btn soft" data-action="contract-print" data-id="${contract.id}">In</button>
+    <button class="btn primary" data-action="contract-download" data-id="${contract.id}">Tải về (.docx)</button>
+    <button class="btn ghost" data-action="close-modal">Đóng</button></div>`, true);
 }
 
 /* ---------------- Forms ---------------- */
@@ -855,7 +973,7 @@ function roomForm(room = {}) {
     const id = room.id || uid();
     const payload = {
       code: data.code.trim(), floor: data.floor.trim(), area: Number(data.area || 0),
-      maxOccupants: Number(data.maxOccupants), baseRent: Number(data.baseRent),
+      maxOccupants: Number(data.maxOccupants), baseRent: parseMoney(data.baseRent),
       status: data.status, currentContractId: room.currentContractId || null, updatedBy: state.profile.id,
       createdAt: room.createdAt || new Date().toISOString(),
     };
@@ -925,35 +1043,63 @@ function contractSignForm(presetRoomId = '') {
   const s = state.settings;
   openModal(`<h2>Ký hợp đồng mới</h2><p class="muted">Sau khi lưu, phòng tự chuyển sang “Đang thuê”.</p>
   <form id="contract-form"><div class="form-grid">
-    ${selectField('Phòng trống', 'roomId', vacant.map((r) => [r.id, `${r.code} · ${money(r.baseRent)}`]), presetRoomId || vacant[0].id)}
+    ${selectField('Phòng trống', 'roomId', vacant.map((r) => [r.id, r.code]), presetRoomId || vacant[0].id)}
     ${field('Họ tên người đại diện', 'representativeName', '', 'required')}
     ${field('Số điện thoại', 'representativePhone', '', 'required inputmode="tel"')}
     ${field('Số CCCD người đại diện', 'cccd', '', 'placeholder="Chỉ lưu dạng đã che"')}
+    <div class="field full"><label>Thành viên ở chung</label><div id="member-rows"></div>
+      <button type="button" class="btn soft" id="add-member">+ Thêm thành viên</button></div>
     ${field('Ngày bắt đầu', 'startDate', todayIso(), 'required', 'date')}
     ${field('Ngày kết thúc', 'endDate', addDaysIso(180), 'required', 'date')}
     ${field('Tiền cọc', 'deposit', 0, 'required min="0"', 'number')}
     ${field('Giá phòng/tháng', 'rent', vacant.find((r) => r.id === presetRoomId)?.baseRent || vacant[0].baseRent || 0, 'required min="0"', 'number')}
     ${field('Đơn giá điện (đ/kWh)', 'electricPrice', s.defaultElectricPrice ?? 3500, 'required min="0"', 'number')}
     ${field('Đơn giá nước (đ/m³)', 'waterPrice', s.defaultWaterPrice ?? 15000, 'required min="0"', 'number')}
-    ${field('Phí dịch vụ/tháng', 'monthlyServiceFee', s.defaultServiceFee ?? 100000, 'required min="0"', 'number')}
+    ${field('Phí dịch vụ/tháng', 'monthlyServiceFee', s.defaultServiceFee ?? 100000, 'required', 'number')}
+    ${field('Phí vệ sinh/tháng', 'cleaningFee', s.garbageFee ?? 0, 'required', 'number')}
+    ${field('Phí wifi/tháng', 'wifiFee', s.wifiFee ?? 0, 'required', 'number')}
     ${field('Chỉ số điện ban đầu', 'initialElectricReading', 0, 'required min="0" step="0.01"', 'number')}
     ${field('Chỉ số nước ban đầu', 'initialWaterReading', 0, 'required min="0" step="0.01"', 'number')}
   </div><div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
   <button class="btn primary" type="submit">Ký hợp đồng</button></div></form>`);
   $('#contract-form [name="roomId"]').addEventListener('change', (event) => {
     const selected = vacant.find((r) => r.id === event.target.value);
-    if (selected) $('#contract-form [name="rent"]').value = selected.baseRent || 0;
+    if (selected) $('#contract-form [name="rent"]').value = formatMoneyInput(selected.baseRent || 0);
+  });
+  let memberSeq = 0;
+  $('#add-member').addEventListener('click', () => {
+    memberSeq += 1;
+    const start = $('#contract-form [name="startDate"]').value || todayIso();
+    const row = document.createElement('div');
+    row.className = 'member-row';
+    row.innerHTML = `
+      <input class="input" name="memberName_${memberSeq}" placeholder="Họ và tên" required>
+      <input class="input" name="memberPhone_${memberSeq}" placeholder="Số điện thoại" inputmode="tel">
+      <input class="input" name="memberCccd_${memberSeq}" placeholder="Số CCCD (lưu dạng đã che)">
+      <input class="input" name="memberMoveIn_${memberSeq}" type="date" value="${start}" required>
+      <button type="button" class="btn danger member-remove" aria-label="Xóa thành viên">×</button>`;
+    row.querySelector('.member-remove').addEventListener('click', () => row.remove());
+    $('#member-rows').append(row);
+    row.querySelector('input')?.focus();
   });
   $('#contract-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget));
     if (data.endDate <= data.startDate) return toast('Ngày kết thúc phải sau ngày bắt đầu.', 'error');
+    const members = Object.keys(data).filter((k) => k.startsWith('memberName_')).map((k) => {
+      const seq = k.split('_')[1];
+      return { fullName: String(data[k] || '').trim(), phone: String(data[`memberPhone_${seq}`] || '').trim(),
+        cccd: data[`memberCccd_${seq}`] || '', moveInDate: data[`memberMoveIn_${seq}`] || data.startDate };
+    }).filter((m) => m.fullName);
+    const maxPeople = Number(roomById(data.roomId)?.maxOccupants || 99);
+    if (1 + members.length > maxPeople) return toast(`Phòng chỉ ở tối đa ${maxPeople} người.`, 'error');
     const contractId = uid(); const occupantId = uid(); const now = new Date().toISOString();
     const contract = {
       roomId: data.roomId, representativeName: data.representativeName.trim(),
       representativePhone: data.representativePhone.trim(), startDate: data.startDate, endDate: data.endDate,
-      deposit: Number(data.deposit), rent: Number(data.rent), electricPrice: Number(data.electricPrice),
-      waterPrice: Number(data.waterPrice), monthlyServiceFee: Number(data.monthlyServiceFee),
+      deposit: parseMoney(data.deposit), rent: parseMoney(data.rent), electricPrice: parseMoney(data.electricPrice),
+      waterPrice: parseMoney(data.waterPrice), monthlyServiceFee: parseMoney(data.monthlyServiceFee),
+      cleaningFee: parseMoney(data.cleaningFee), wifiFee: parseMoney(data.wifiFee),
       initialElectricReading: Number(data.initialElectricReading), initialWaterReading: Number(data.initialWaterReading),
       status: 'active', createdAt: now, createdBy: state.profile.id, updatedBy: state.profile.id,
     };
@@ -964,6 +1110,11 @@ function contractSignForm(presetRoomId = '') {
         cccdMasked: maskCccd(data.cccd), moveInDate: data.startDate, moveOutDate: null,
         isRepresentative: true, status: 'active', createdAt: now,
       } },
+      ...members.map((m) => ({ collection: 'occupants', id: uid(), data: {
+        roomId: data.roomId, contractId, fullName: m.fullName, phone: m.phone,
+        cccdMasked: maskCccd(m.cccd), moveInDate: m.moveInDate, moveOutDate: null,
+        isRepresentative: false, status: 'active', createdAt: now,
+      } })),
       { collection: 'rooms', id: data.roomId, data: { status: 'occupied', currentContractId: contractId } },
     ]);
     closeModal(); state.view = 'contracts'; render(); toast('Đã ký hợp đồng, phòng chuyển sang Đang thuê.');
@@ -1063,7 +1214,6 @@ document.addEventListener('click', async (event) => {
   if (!target) return;
   const { action, id, view, filter, room } = target.dataset;
   try {
-    if (action === 'backdrop' && event.target === target) closeModal();
     if (action === 'close-modal') closeModal();
     if (action === 'nav') { state.view = view; render(); }
     if (action === 'logout') {
@@ -1083,6 +1233,14 @@ document.addEventListener('click', async (event) => {
       });
     }
     if (action === 'contract-sign') contractSignForm(room || '');
+    if (action === 'contract-template') downloadContractDocx(null);
+    if (action === 'contract-view') contractViewModal(state.contracts.find((c) => c.id === id));
+    if (action === 'contract-download') downloadContractDocx(state.contracts.find((c) => c.id === id));
+    if (action === 'contract-print') {
+      const contract = state.contracts.find((c) => c.id === id);
+      printHtml(`Hợp đồng phòng ${roomById(contract.roomId)?.code || ''}`,
+        contractLines(contract).slice(4).map((line) => `<p>${esc(line) || '&nbsp;'}</p>`).join(''));
+    }
     if (action === 'contract-liquidate') contractLiquidateForm(state.contracts.find((c) => c.id === id));
     if (action === 'account-add') accountForm();
     if (action === 'meter-entry') meterEntryForm();
@@ -1158,6 +1316,15 @@ document.addEventListener('click', async (event) => {
 });
 
 document.addEventListener('input', (event) => {
+  if (event.target.classList?.contains('money-input')) {
+    const el = event.target;
+    const digitsBefore = el.value.slice(0, el.selectionStart || 0).replace(/\D/g, '').length;
+    el.value = formatMoneyInput(el.value);
+    let pos = 0; let seen = 0;
+    while (pos < el.value.length && seen < digitsBefore) { if (/\d/.test(el.value[pos])) seen += 1; pos += 1; }
+    try { el.setSelectionRange(pos, pos); } catch {}
+    return;
+  }
   if (event.target.id === 'period-input' && event.target.value) { state.period = event.target.value; render(); return; }
   if (event.target.id === 'room-search') {
     state.search = event.target.value;
@@ -1175,10 +1342,10 @@ document.addEventListener('submit', async (event) => {
   const data = Object.fromEntries(new FormData(event.target));
   await applyWrites([{ collection: 'settings', id: 'general', data: {
     houseName: data.houseName.trim(), address: data.address.trim(),
-    defaultElectricPrice: Number(data.defaultElectricPrice), defaultWaterPrice: Number(data.defaultWaterPrice),
-    defaultServiceFee: Number(data.defaultServiceFee), garbageFee: Number(data.garbageFee || 0),
-    wifiFee: Number(data.wifiFee || 0), dueDay: Number(data.dueDay),
-    bankBin: data.bankBin.replace(/\D/g, ''), bankName: data.bankName.trim(),
+    defaultElectricPrice: parseMoney(data.defaultElectricPrice), defaultWaterPrice: parseMoney(data.defaultWaterPrice),
+    defaultServiceFee: parseMoney(data.defaultServiceFee), garbageFee: parseMoney(data.garbageFee),
+    wifiFee: parseMoney(data.wifiFee), dueDay: Number(data.dueDay),
+    bankBin: bankBinFor(data.bankName), bankName: data.bankName.trim(),
     bankAccount: data.bankAccount.replace(/\s/g, ''), accountHolder: data.accountHolder.trim().toUpperCase(),
   } }]);
   render(); toast('Đã lưu cài đặt.');

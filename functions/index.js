@@ -227,7 +227,7 @@ exports.cleanupTestData = onCall(FUNCTION_OPTIONS, async (request) => {
   for (const doc of roomsSnap.docs) { await doc.ref.delete(); deleted.rooms += 1; }
   const usersSnap = await db.collection('users').where('username', 'in', usernames).get();
   for (const doc of usersSnap.docs) {
-    if (doc.data().role !== 'tenant') continue;
+    if (doc.data().role !== 'tenant' || doc.data().username === 'admin' || doc.id === request.auth.uid) continue; // tuyệt đối không xóa/đổi Admin
     await auth.deleteUser(doc.id).catch(() => {});
     await doc.ref.delete(); deleted.accounts += 1;
   }
