@@ -14,6 +14,10 @@ const addDaysIso = (days) => {
   const date = new Date(); date.setDate(date.getDate() + days);
   return date.toISOString().slice(0, 10);
 };
+const addYearsIso = (iso, years) => {
+  const date = new Date(`${iso}T00:00:00`); date.setFullYear(date.getFullYear() + years);
+  return date.toISOString().slice(0, 10);
+};
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
 
@@ -182,7 +186,7 @@ function render() {
 function renderLogin() {
   appEl.innerHTML = `
   <main class="login-wrap"><section class="login-card">
-    <div class="brand-mark">⌂</div>
+    <img class="brand-logo" src="icons/icon-192.png" alt="KOMATI Rent">
     <h1>KOMATI Rent</h1>
     <p class="muted">Đăng nhập bằng tài khoản do chủ trọ cấp. Hệ thống không mở đăng ký tự do.</p>
     <form id="login-form">
@@ -285,7 +289,7 @@ function shell(nav, title, subtitle, content) {
   appEl.innerHTML = `
   <div class="shell">
     <aside class="sidebar">
-      <div class="logo"><div class="logo-icon">⌂</div><div><strong>KOMATI Rent</strong><span>${state.profile.role === 'admin' ? 'Chủ trọ / Admin' : 'Người thuê'}</span></div></div>
+      <div class="logo"><img class="logo-img" src="icons/icon-192.png" alt=""><div><strong>KOMATI Rent</strong><span>${state.profile.role === 'admin' ? 'Chủ trọ / Admin' : 'Người thuê'}</span></div></div>
       <nav class="nav">${navHtml}</nav>
       <div class="sidebar-foot">
         <div class="user-chip"><b>${esc(state.profile.displayName || state.profile.username || '')}</b><br>${esc(state.profile.username || state.profile.phone || '')}</div>
@@ -462,12 +466,21 @@ function adminSettings() {
       ${field('Phí dịch vụ', 'defaultServiceFee', s.defaultServiceFee ?? 100000, 'required', 'number')}
     </div>
   </article>
-  <article class="card"><h2>Ngân hàng VietQR</h2>
-    <div class="form-grid">
+  <div class="bank-print-grid">
+  <article class="card"><h2>Ngân hàng nhận chuyển khoản</h2>
+    <div class="form-grid one">
       ${selectField('Ngân hàng', 'bankName', [['', '— Chọn ngân hàng —'], ...BANKS.map(([name]) => [name, name])], s.bankName || '')}
       ${field('Số tài khoản', 'bankAccount', s.bankAccount || '', 'inputmode="numeric"')}
-      ${field('Tên chủ tài khoản (không dấu)', 'accountHolder', s.accountHolder || '')}
-    </div>
+      ${field('Tên chủ tài khoản', 'accountHolder', s.accountHolder || '')}
+    </div></article>
+  <article class="card"><h2>Cài đặt in ấn — Máy in nhiệt K80</h2>
+    <div class="form-grid one">
+      ${field('Tiêu đề phiếu in', 'printTitle', s.printTitle || 'PHIẾU THU TIỀN PHÒNG')}
+      ${field('Lời cảm ơn / ghi chú cuối phiếu', 'printFooter', s.printFooter || 'Cảm ơn quý khách!')}
+      ${selectField('Cỡ chữ in', 'printFontSize', [['small','Nhỏ'],['medium','Vừa'],['large','Lớn']], s.printFontSize || 'medium')}
+      <label class="check-row"><input type="checkbox" name="printQr" ${s.printQr === false ? '' : 'checked'}> In mã VietQR trên phiếu</label>
+    </div></article>
+  </div>
     <button class="btn primary" type="submit">Lưu cài đặt</button>
     ${vietQrUrl(s, 0, 'KOMATI RENT') ? `<div class="qr-box"><img alt="VietQR mẫu" src="${esc(vietQrUrl(s, 0, 'KOMATI RENT'))}"><span>${esc(s.bankName || '')} · ${esc(s.bankAccount || '')}<br>${esc(s.accountHolder || '')}</span></div>` : '<p class="muted small">Chọn ngân hàng + nhập số tài khoản để hóa đơn tự hiện mã VietQR đúng số tiền.</p>'}
   </article></form>
@@ -663,7 +676,7 @@ function meterEntryForm() {
     <td class="nowrap">${old.waterOld} → <input class="input meter-input" name="w_${room.id}" type="number" step="0.01" min="0" value="${old.waterOld}" ${dis}></td>
     <td>${moneyInputHtml(`c_${room.id}`, cleaning, dis)}</td>
     <td>${moneyInputHtml(`wf_${room.id}`, wifi, dis)}</td>
-    <td>${moneyInputHtml(`o_${room.id}`, 0, dis)}</td>
+    <td>${moneyInputHtml(`o_${room.id}`, contract.otherFee ?? 0, dis)}</td>
     <td><input class="input meter-note" name="n_${room.id}" placeholder="Ghi chú" ${dis}></td></tr>`;
   }).join('')}</tbody></table></div>
   <div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
@@ -785,9 +798,35 @@ function printHtml(title, body) {
   window.print();
 }
 function printInvoice(invoice) {
+  const s = state.settings;
   const room = roomById(invoice.roomId);
-  printHtml(`Phiếu thu phòng ${room?.code || ''} · ${periodLabel(invoice.period)}`,
-    `${invoiceDetailHtml(invoice, false)}<p>Ngày in: ${new Date().toLocaleDateString('vi-VN')}</p>`);
+  const line = (label, value) => `<div class="k80-row"><span>${esc(label)}</span><b>${esc(value)}</b></div>`;
+  const fee = (label, value) => Number(value || 0) > 0 ? line(label, money(value)) : '';
+  const qrUrl = s.printQr === false ? '' : vietQrUrl(s, invoiceDebt(invoice), `${room?.code || ''} ${periodLabel(invoice.period)}`);
+  let root = $('#print-root');
+  if (!root) { root = document.createElement('div'); root.id = 'print-root'; document.body.append(root); }
+  root.innerHTML = `<div class="print-k80 font-${esc(s.printFontSize || 'medium')}">
+    <div class="k80-center k80-house">${esc(s.houseName || 'KOMATI Rent')}</div>
+    ${s.phone ? `<div class="k80-center">SĐT: ${esc(s.phone)}</div>` : ''}
+    <div class="k80-center k80-title">${esc(s.printTitle || 'PHIẾU THU TIỀN PHÒNG')}</div>
+    <div class="k80-sep"></div>
+    ${line('Phòng', room?.code || '')}
+    ${line('Tháng', periodLabel(invoice.period).replace('tháng ', ''))}
+    ${invoice.representativeName ? line('Người thuê', invoice.representativeName) : ''}
+    <div class="k80-sep"></div>
+    ${line('Tiền phòng', money(invoice.rent))}
+    ${line(`Điện ${invoice.electricOld}→${invoice.electricNew}`, money(invoice.electricAmount))}
+    ${line(`Nước ${invoice.waterOld}→${invoice.waterNew}`, money(invoice.waterAmount))}
+    ${fee('Phí vệ sinh', invoice.garbageFee)}${fee('Phí wifi', invoice.wifiFee)}
+    ${fee('Phí dịch vụ', invoice.serviceFee)}${fee('Chi phí khác', invoice.otherFee)}
+    <div class="k80-sep"></div>
+    ${line('TỔNG TIỀN', money(invoice.total))}
+    ${line('Đã thu', money(invoice.paidAmount))}
+    ${line('Còn nợ', money(invoiceDebt(invoice)))}
+    ${qrUrl && invoiceDebt(invoice) > 0 ? `<div class="k80-center"><img class="k80-qr" src="${esc(qrUrl)}" alt="VietQR"><div>${esc(s.bankName || '')} · ${esc(s.bankAccount || '')}</div></div>` : ''}
+    ${s.printFooter ? `<div class="k80-center k80-footer">${esc(s.printFooter)}</div>` : ''}
+  </div>`;
+  window.print();
 }
 function reportRows() {
   return state.invoices.filter((i) => i.period === state.period).map((i) => ({
@@ -935,7 +974,7 @@ function contractLines(contract = null) {
     `Điều 2. Thời hạn thuê: từ ngày ${contract ? dateText(contract.startDate) : '………………'} đến ngày ${contract ? dateText(contract.endDate) : '………………'}.`,
     `Điều 3. Giá thuê: ${mv(contract?.rent)}/tháng. Tiền đặt cọc: ${mv(contract?.deposit)}.`,
     `Điều 4. Đơn giá điện: ${mv(contract?.electricPrice)}/kWh (chỉ số đầu: ${v(contract?.initialElectricReading, '…………')}); đơn giá nước: ${mv(contract?.waterPrice)}/m³ (chỉ số đầu: ${v(contract?.initialWaterReading, '…………')}).`,
-    `Điều 5. Phí dịch vụ: ${mv(contract?.monthlyServiceFee)}/tháng; phí vệ sinh: ${mv(contract?.cleaningFee ?? state.settings.garbageFee)}/tháng; phí wifi: ${mv(contract?.wifiFee ?? state.settings.wifiFee)}/tháng.`,
+    `Điều 5. Phí dịch vụ: ${mv(contract?.monthlyServiceFee)}/tháng; phí vệ sinh: ${mv(contract?.cleaningFee ?? state.settings.garbageFee)}/tháng; phí wifi: ${mv(contract?.wifiFee ?? state.settings.wifiFee)}/tháng; chi phí khác: ${mv(contract?.otherFee ?? 0)}/tháng.`,
     'Điều 6. Bên B thanh toán tiền thuê và các khoản phí hằng tháng đúng hạn theo hóa đơn của Bên A; giữ gìn vệ sinh, trật tự chung và tài sản trong phòng.',
     'Điều 7. Khi chấm dứt hợp đồng, hai bên đối chiếu chỉ số điện/nước cuối kỳ, khấu trừ hư hỏng (nếu có) và hoàn trả tiền cọc theo thỏa thuận.',
     'Điều 8. Hợp đồng được lập thành 02 bản, mỗi bên giữ 01 bản và có giá trị như nhau.', '',
@@ -1099,21 +1138,28 @@ function contractSignForm(presetRoomId = '') {
     <div class="field full"><label>Thành viên ở chung</label><div id="member-rows"></div>
       <button type="button" class="btn soft" id="add-member">+ Thêm thành viên</button></div>
     ${field('Ngày bắt đầu', 'startDate', todayIso(), 'required', 'date')}
-    ${field('Ngày kết thúc', 'endDate', addDaysIso(180), 'required', 'date')}
-    ${field('Tiền cọc', 'deposit', 0, 'required min="0"', 'number')}
-    ${field('Giá phòng/tháng', 'rent', vacant.find((r) => r.id === presetRoomId)?.baseRent || vacant[0].baseRent || 0, 'required min="0"', 'number')}
-    ${field('Đơn giá điện (đ/kWh)', 'electricPrice', s.defaultElectricPrice ?? 3500, 'required min="0"', 'number')}
-    ${field('Đơn giá nước (đ/m³)', 'waterPrice', s.defaultWaterPrice ?? 15000, 'required min="0"', 'number')}
-    ${field('Phí dịch vụ/tháng', 'monthlyServiceFee', s.defaultServiceFee ?? 100000, 'required', 'number')}
-    ${field('Phí vệ sinh/tháng', 'cleaningFee', s.garbageFee ?? 0, 'required', 'number')}
-    ${field('Phí wifi/tháng', 'wifiFee', s.wifiFee ?? 0, 'required', 'number')}
+    ${field('Ngày kết thúc', 'endDate', addYearsIso(todayIso(), 1), 'required', 'date')}
+    ${field('Giá phòng', 'rent', vacant.find((r) => r.id === presetRoomId)?.baseRent || vacant[0].baseRent || 0, 'required', 'number')}
+    ${field('Tiền cọc', 'deposit', 0, 'required', 'number')}
+    ${field('Đơn giá điện', 'electricPrice', s.defaultElectricPrice ?? 3500, 'required', 'number')}
+    ${field('Đơn giá nước', 'waterPrice', s.defaultWaterPrice ?? 15000, 'required', 'number')}
+    ${field('Phí vệ sinh', 'cleaningFee', s.garbageFee ?? 0, 'required', 'number')}
+    ${field('Phí wifi', 'wifiFee', s.wifiFee ?? 0, 'required', 'number')}
     ${field('Chỉ số điện ban đầu', 'initialElectricReading', 0, 'required min="0" step="0.01"', 'number')}
     ${field('Chỉ số nước ban đầu', 'initialWaterReading', 0, 'required min="0" step="0.01"', 'number')}
+    ${field('Chi phí khác', 'otherFee', 0, 'required', 'number')}
   </div><div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
   <button class="btn primary" type="submit">Ký hợp đồng</button></div></form>`);
   $('#contract-form [name="roomId"]').addEventListener('change', (event) => {
     const selected = vacant.find((r) => r.id === event.target.value);
     if (selected) $('#contract-form [name="rent"]').value = formatMoneyInput(selected.baseRent || 0);
+  });
+  let endDateEdited = false;
+  $('#contract-form [name="endDate"]').addEventListener('input', () => { endDateEdited = true; });
+  $('#contract-form [name="startDate"]').addEventListener('change', (event) => {
+    if (!endDateEdited && event.target.value) {
+      $('#contract-form [name="endDate"]').value = addYearsIso(event.target.value, 1);
+    }
   });
   let memberSeq = 0;
   $('#add-member').addEventListener('click', () => {
@@ -1147,8 +1193,8 @@ function contractSignForm(presetRoomId = '') {
       roomId: data.roomId, representativeName: data.representativeName.trim(),
       representativePhone: data.representativePhone.trim(), startDate: data.startDate, endDate: data.endDate,
       deposit: parseMoney(data.deposit), rent: parseMoney(data.rent), electricPrice: parseMoney(data.electricPrice),
-      waterPrice: parseMoney(data.waterPrice), monthlyServiceFee: parseMoney(data.monthlyServiceFee),
-      cleaningFee: parseMoney(data.cleaningFee), wifiFee: parseMoney(data.wifiFee),
+      waterPrice: parseMoney(data.waterPrice), monthlyServiceFee: parseMoney(s.defaultServiceFee ?? 100000),
+      cleaningFee: parseMoney(data.cleaningFee), wifiFee: parseMoney(data.wifiFee), otherFee: parseMoney(data.otherFee),
       initialElectricReading: Number(data.initialElectricReading), initialWaterReading: Number(data.initialWaterReading),
       status: 'active', createdAt: now, createdBy: state.profile.id, updatedBy: state.profile.id,
     };
@@ -1395,6 +1441,9 @@ document.addEventListener('submit', async (event) => {
     wifiFee: parseMoney(data.wifiFee),
     bankBin: bankBinFor(data.bankName), bankName: data.bankName.trim(),
     bankAccount: data.bankAccount.replace(/\s/g, ''), accountHolder: data.accountHolder.trim().toUpperCase(),
+    printTitle: (data.printTitle || 'PHIẾU THU TIỀN PHÒNG').trim(),
+    printFooter: (data.printFooter || '').trim(), printFontSize: data.printFontSize || 'medium',
+    printQr: Boolean(data.printQr),
   } }]);
   render(); toast('Đã lưu cài đặt.');
 });

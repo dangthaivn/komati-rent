@@ -62,7 +62,10 @@ service cloud.firestore {
         && nonNegative(data.deposit) && nonNegative(data.rent)
         && nonNegative(data.electricPrice) && nonNegative(data.waterPrice)
         && nonNegative(data.initialElectricReading)
-        && nonNegative(data.initialWaterReading);
+        && nonNegative(data.initialWaterReading)
+        && (!('cleaningFee' in data) || nonNegative(data.cleaningFee))
+        && (!('wifiFee' in data) || nonNegative(data.wifiFee))
+        && (!('otherFee' in data) || nonNegative(data.otherFee));
     }
 
     function validInvoice(data) {

@@ -106,3 +106,21 @@ th,td{padding:12px 13px;border-bottom:1px solid var(--line);text-align:left;vert
 .password-status{display:none;margin-top:12px;padding:11px 13px;border-radius:12px;background:#eef4f2}
 .password-status.show{display:block}.password-status.ok{background:#e2f4e8;color:#14532d}.password-status.error{background:#fde8e8;color:#7f1d1d}
 @media(max-width:1000px){.settings-grid{grid-template-columns:1fr}.money-grid{grid-template-columns:repeat(2,minmax(130px,1fr))}}
+.brand-logo{width:84px;height:84px;border-radius:20px;display:block;margin:0 auto 10px}
+.logo-img{width:42px;height:42px;border-radius:11px}
+.bank-print-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.check-row{display:flex;gap:9px;align-items:center;font-weight:600;padding:8px 0}
+@media(max-width:1000px){.bank-print-grid{grid-template-columns:1fr}}
+/* In nhiệt K80 tách biệt A4 */
+.print-k80{page:k80;width:72mm;margin:0 auto;color:#000;font-family:Arial,sans-serif;font-weight:600}
+.print-k80.font-small{font-size:11px}.print-k80.font-medium{font-size:13px}.print-k80.font-large{font-size:15px}
+.k80-center{text-align:center}.k80-house{font-size:1.25em;font-weight:800}
+.k80-title{font-size:1.15em;font-weight:800;margin:6px 0}
+.k80-sep{border-top:1px dashed #000;margin:7px 0}
+.k80-row{display:flex;justify-content:space-between;gap:10px;padding:2px 0}
+.k80-row b{white-space:nowrap}.k80-qr{width:42mm;height:42mm;margin:8px auto 2px}
+.k80-footer{margin-top:8px}
+.print-page{page:a4}
+@page k80{size:80mm auto;margin:0}
+@page a4{size:A4;margin:10mm}
+@media print{.print-k80{width:72mm}}
