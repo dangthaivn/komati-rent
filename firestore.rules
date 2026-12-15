@@ -66,11 +66,16 @@ service cloud.firestore {
     }
 
     function validInvoice(data) {
-      return data.roomId is string
-        && data.period is string
+      return data.roomId is string && data.contractId is string
+        && data.period is string && data.period.matches('^[0-9]{4}-[0-9]{2}$')
         && data.status in ['unpaid', 'partial', 'paid']
-        && nonNegative(data.total) && nonNegative(data.paidAmount)
-        && data.paidAmount <= data.total;
+        && nonNegative(data.rent) && nonNegative(data.electricAmount)
+        && nonNegative(data.waterAmount) && nonNegative(data.total)
+        && nonNegative(data.paidAmount) && data.paidAmount <= data.total
+        && nonNegative(data.electricOld) && nonNegative(data.electricNew)
+        && nonNegative(data.waterOld) && nonNegative(data.waterNew)
+        && (data.meterReplaced == true
+            || (data.electricNew >= data.electricOld && data.waterNew >= data.waterOld));
     }
 
     // ---------- users ----------
@@ -122,8 +127,14 @@ service cloud.firestore {
     // ---------- invoices (Phase 2) ----------
     match /invoices/{invoiceId} {
       allow read: if isAdmin() || isOwnRoom(resource.data.roomId);
-      allow create, update: if isAdmin() && validInvoice(request.resource.data);
-      allow delete: if isAdmin();
+      // ID hóa đơn cố định roomId_period: Firestore không cho tạo trùng phòng/tháng.
+      allow create: if isAdmin() && validInvoice(request.resource.data)
+        && invoiceId == request.resource.data.roomId + '_' + request.resource.data.period
+        && request.resource.data.paidAmount == 0;
+      allow update: if isAdmin() && validInvoice(request.resource.data)
+        && request.resource.data.roomId == resource.data.roomId
+        && request.resource.data.period == resource.data.period;
+      allow delete: if isAdmin() && resource.data.paidAmount == 0;
     }
 
     // ---------- payments (Phase 2) ----------
@@ -133,7 +144,8 @@ service cloud.firestore {
         && request.resource.data.roomId is string
         && request.resource.data.invoiceId is string
         && request.resource.data.amount is number
-        && request.resource.data.amount > 0;
+        && request.resource.data.amount > 0
+        && request.resource.data.method in ['cash', 'transfer'];
       allow delete: if isAdmin();
     }
 
@@ -147,9 +159,16 @@ service cloud.firestore {
             && request.resource.data.category in ['electric', 'water', 'furniture', 'other']
             && request.resource.data.description is string
             && request.resource.data.description.size() > 0
-            && request.resource.data.description.size() <= 2000);
+            && request.resource.data.description.size() <= 2000
+            && request.resource.data.repairCost == 0
+            && (!('imageSize' in request.resource.data)
+                || request.resource.data.imageSize < 800 * 1024));
       // Người thuê không tự đổi trạng thái/chi phí sửa chữa.
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin()
+        && request.resource.data.status in ['pending', 'in_progress', 'done']
+        && nonNegative(request.resource.data.repairCost)
+        && request.resource.data.roomId == resource.data.roomId;
+      allow delete: if isAdmin();
     }
 
     // ---------- settings ----------
@@ -161,9 +180,8 @@ service cloud.firestore {
     // ---------- auditLogs ----------
     match /auditLogs/{logId} {
       allow read: if isAdmin();
-      allow create: if isAdmin()
-        && request.resource.data.actorUid == request.auth.uid
-        && request.resource.data.action is string;
+      // Chỉ Cloud Functions (Admin SDK) ghi nhật ký phía máy chủ.
+      allow create: if false;
       // Nhật ký không sửa, không xóa từ client.
       allow update, delete: if false;
     }

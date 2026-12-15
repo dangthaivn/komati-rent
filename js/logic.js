@@ -90,3 +90,74 @@ export function escapeHtml(value) {
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#039;');
 }
+
+export function currentPeriod(date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+}
+export function periodLabel(period) {
+  const [y, m] = String(period || '').split('-');
+  return y && m ? `tháng ${Number(m)}/${y}` : String(period || '');
+}
+export function invoiceIdFor(roomId, period) { return `${roomId}_${period}`; }
+
+export function calculateInvoice(contract, settings = {}, input = {}) {
+  const electricOld = Number(input.electricOld ?? contract.initialElectricReading ?? 0);
+  const waterOld = Number(input.waterOld ?? contract.initialWaterReading ?? 0);
+  const electricNew = Number(input.electricNew ?? electricOld);
+  const waterNew = Number(input.waterNew ?? waterOld);
+  const meterReplaced = Boolean(input.meterReplaced);
+  if (!meterReplaced && electricNew < electricOld) throw new Error('Chỉ số điện mới nhỏ hơn chỉ số cũ. Nếu thay đồng hồ, hãy tích chọn Thay đồng hồ và ghi chú.');
+  if (!meterReplaced && waterNew < waterOld) throw new Error('Chỉ số nước mới nhỏ hơn chỉ số cũ. Nếu thay đồng hồ, hãy tích chọn Thay đồng hồ và ghi chú.');
+  if (meterReplaced && !String(input.meterNote || '').trim()) throw new Error('Thay đồng hồ bắt buộc nhập ghi chú.');
+  const electricUsed = meterReplaced ? Math.max(0, Number(input.electricUsedOverride ?? electricNew)) : electricNew - electricOld;
+  const waterUsed = meterReplaced ? Math.max(0, Number(input.waterUsedOverride ?? waterNew)) : waterNew - waterOld;
+  const rent = Number(contract.rent || 0);
+  const electricPrice = Number(contract.electricPrice ?? settings.defaultElectricPrice ?? 0);
+  const waterPrice = Number(contract.waterPrice ?? settings.defaultWaterPrice ?? 0);
+  const electricAmount = Math.round(electricUsed * electricPrice);
+  const waterAmount = Math.round(waterUsed * waterPrice);
+  const serviceFee = Number(contract.monthlyServiceFee ?? settings.defaultServiceFee ?? 0);
+  const garbageFee = Number(settings.garbageFee || 0);
+  const wifiFee = Number(settings.wifiFee || 0);
+  const otherFee = Math.max(0, Number(input.otherFee || 0));
+  const total = rent + electricAmount + waterAmount + serviceFee + garbageFee + wifiFee + otherFee;
+  return { electricOld, electricNew, electricUsed, electricPrice, electricAmount,
+    waterOld, waterNew, waterUsed, waterPrice, waterAmount,
+    rent, serviceFee, garbageFee, wifiFee, otherFee, total, meterReplaced,
+    meterNote: String(input.meterNote || '').trim() };
+}
+
+export function invoiceStatus(total, paidAmount) {
+  if (Number(paidAmount || 0) <= 0) return 'unpaid';
+  return Number(paidAmount) >= Number(total) ? 'paid' : 'partial';
+}
+export function invoiceStatusLabel(status) {
+  return { unpaid: 'Chưa thu', partial: 'Thu một phần', paid: 'Đã thu đủ' }[status] || status || '—';
+}
+export function ticketStatusLabel(status) {
+  return { pending: 'Chờ tiếp nhận', in_progress: 'Đang sửa', done: 'Hoàn thành' }[status] || status || '—';
+}
+
+export function vietQrUrl(settings = {}, amount = 0, addInfo = '') {
+  const bin = String(settings.bankBin || '').replace(/\D/g, '');
+  const account = String(settings.bankAccount || '').replace(/\s/g, '');
+  if (!bin || !account) return '';
+  const params = new URLSearchParams();
+  if (Number(amount) > 0) params.set('amount', String(Math.round(Number(amount))));
+  if (addInfo) params.set('addInfo', addInfo);
+  if (settings.accountHolder) params.set('accountName', settings.accountHolder);
+  return `https://img.vietqr.io/image/${bin}-${account}-compact2.png?${params.toString()}`;
+}
+
+export function monthlyRevenue(invoices = [], payments = [], months = 6, today = new Date()) {
+  const result = [];
+  for (let i = months - 1; i >= 0; i -= 1) {
+    const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
+    const period = currentPeriod(d);
+    const billed = invoices.filter((x) => x.period === period).reduce((s, x) => s + Number(x.total || 0), 0);
+    const collected = payments.filter((x) => String(x.paidAt || '').slice(0, 7) === period)
+      .reduce((s, x) => s + Number(x.amount || 0), 0);
+    result.push({ period, label: `${d.getMonth() + 1}/${d.getFullYear()}`, billed, collected });
+  }
+  return result;
+}

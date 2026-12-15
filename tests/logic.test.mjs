@@ -39,3 +39,16 @@ assert.equal(extra.refundAmount, 0);
 assert.equal(extra.extraAmount, 450000);
 
 console.log('logic.test.mjs: OK');
+
+import { calculateInvoice, invoiceIdFor, invoiceStatus, vietQrUrl, monthlyRevenue } from '../js/logic.js';
+const inv = calculateInvoice({ rent: 2500000, electricPrice: 3500, waterPrice: 15000, monthlyServiceFee: 100000, initialElectricReading: 1200, initialWaterReading: 80 },
+  { garbageFee: 30000, wifiFee: 50000 }, { electricNew: 1300, waterNew: 90 });
+assert.equal(inv.electricAmount, 350000); assert.equal(inv.waterAmount, 150000);
+assert.equal(inv.total, 2500000 + 350000 + 150000 + 100000 + 30000 + 50000);
+assert.throws(() => calculateInvoice({ rent: 1, initialElectricReading: 100, initialWaterReading: 0 }, {}, { electricNew: 99, waterNew: 0 }));
+assert.throws(() => calculateInvoice({ rent: 1, initialElectricReading: 100, initialWaterReading: 0 }, {}, { electricNew: 5, waterNew: 0, meterReplaced: true }));
+assert.equal(invoiceIdFor('room-p101', '2026-12'), 'room-p101_2026-12');
+assert.equal(invoiceStatus(100, 0), 'unpaid'); assert.equal(invoiceStatus(100, 40), 'partial'); assert.equal(invoiceStatus(100, 100), 'paid');
+assert.ok(vietQrUrl({ bankBin: '970436', bankAccount: '123456', accountHolder: 'A' }, 1000, 'P101').includes('970436-123456'));
+assert.equal(monthlyRevenue([{ period: '2026-12', total: 10 }], [{ paidAt: '2026-12-05', amount: 7 }], 1, new Date('2026-12-15'))[0].collected, 7);
+console.log('phase2-3 logic: OK');

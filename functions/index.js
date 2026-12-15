@@ -1,4 +1,5 @@
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onDocumentCreated, onDocumentUpdated, onDocumentDeleted } = require('firebase-functions/v2/firestore');
 const { setGlobalOptions } = require('firebase-functions/v2');
 const { initializeApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
@@ -169,4 +170,68 @@ exports.deleteTenantAccount = onCall(FUNCTION_OPTIONS, async (request) => {
   await db.collection('users').doc(uid).delete();
   await writeAudit(request.auth.uid, 'tenantAccount.delete', uid, `Xóa tài khoản ${username}`);
   return { ok: true };
+});
+
+
+/* ---------- Nhật ký kiểm tra phía máy chủ ---------- */
+async function serverAudit(action, targetType, targetId, data, summary) {
+  await db.collection('auditLogs').add({
+    actorUid: data?.updatedBy || data?.createdBy || data?.deletedBy || 'server',
+    actorRole: 'admin', action, targetType, targetId, summary,
+    createdAt: FieldValue.serverTimestamp(),
+  });
+}
+const auditTrigger = (collection, action, summarize) => ({
+  created: onDocumentCreated({ document: `${collection}/{id}`, ...FUNCTION_OPTIONS }, async (event) => {
+    const data = event.data?.data() || {};
+    await serverAudit(`${action}.create`, collection, event.params.id, data, summarize(data, event.params.id));
+  }),
+  updated: onDocumentUpdated({ document: `${collection}/{id}`, ...FUNCTION_OPTIONS }, async (event) => {
+    const before = event.data?.before?.data() || {};
+    const after = event.data?.after?.data() || {};
+    const label = collection === 'contracts' && before.status !== 'ended' && after.status === 'ended'
+      ? 'contract.liquidate' : `${action}.update`;
+    await serverAudit(label, collection, event.params.id, after, summarize(after, event.params.id));
+  }),
+  deleted: onDocumentDeleted({ document: `${collection}/{id}`, ...FUNCTION_OPTIONS }, async (event) => {
+    const data = event.data?.data() || {};
+    await serverAudit(`${action}.delete`, collection, event.params.id, data, summarize(data, event.params.id));
+  }),
+});
+const invoiceAudit = auditTrigger('invoices', 'invoice', (d, id) => `Hóa đơn ${id} kỳ ${d.period || ''} tổng ${d.total || 0} đã thu ${d.paidAmount || 0}`);
+exports.auditInvoiceCreated = invoiceAudit.created;
+exports.auditInvoiceUpdated = invoiceAudit.updated;
+exports.auditInvoiceDeleted = invoiceAudit.deleted;
+const paymentAudit = auditTrigger('payments', 'payment', (d, id) => `Thu tiền ${id} hóa đơn ${d.invoiceId || ''} số tiền ${d.amount || 0}`);
+exports.auditPaymentCreated = paymentAudit.created;
+exports.auditPaymentUpdated = paymentAudit.updated;
+exports.auditPaymentDeleted = paymentAudit.deleted;
+const contractAudit = auditTrigger('contracts', 'contract', (d, id) => `Hợp đồng ${id} phòng ${d.roomId || ''} trạng thái ${d.status || ''}`);
+exports.auditContractCreated = contractAudit.created;
+exports.auditContractUpdated = contractAudit.updated;
+
+/* ---------- Dọn dữ liệu mẫu P101/P102/P103, tenant1/tenant2 ---------- */
+exports.cleanupTestData = onCall(FUNCTION_OPTIONS, async (request) => {
+  await requireAdmin(request);
+  const roomCodes = ['P101', 'P102', 'P103'];
+  const usernames = ['tenant1', 'tenant2'];
+  const roomsSnap = await db.collection('rooms').where('code', 'in', roomCodes).get();
+  const roomIds = roomsSnap.docs.map((d) => d.id);
+  let deleted = { rooms: 0, accounts: 0, documents: 0 };
+  for (const collection of ['invoices', 'payments', 'maintenanceTickets', 'occupants', 'contracts']) {
+    for (const roomId of roomIds) {
+      const snap = await db.collection(collection).where('roomId', '==', roomId).get();
+      for (const doc of snap.docs) { await doc.ref.delete(); deleted.documents += 1; }
+    }
+  }
+  for (const doc of roomsSnap.docs) { await doc.ref.delete(); deleted.rooms += 1; }
+  const usersSnap = await db.collection('users').where('username', 'in', usernames).get();
+  for (const doc of usersSnap.docs) {
+    if (doc.data().role !== 'tenant') continue;
+    await auth.deleteUser(doc.id).catch(() => {});
+    await doc.ref.delete(); deleted.accounts += 1;
+  }
+  await writeAudit(request.auth.uid, 'cleanup.testData', 'test-data',
+    `Xóa dữ liệu mẫu: ${deleted.rooms} phòng, ${deleted.accounts} tài khoản, ${deleted.documents} chứng từ`);
+  return deleted;
 });

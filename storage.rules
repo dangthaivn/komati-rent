@@ -2,7 +2,7 @@ rules_version = '2';
 
 // Ảnh báo hỏng: maintenance/{roomId}/{uid}/{fileName}
 // Chỉ Admin hoặc đúng người thuê của phòng đó được xem.
-// Người thuê chỉ tải ảnh vào thư mục của chính mình, ảnh tối đa 5 MB.
+// Người thuê chỉ tải ảnh vào thư mục của chính mình, ảnh tối đa 800KB (app tự nén trước khi tải).
 
 service firebase.storage {
   match /b/{bucket}/o {
@@ -29,7 +29,7 @@ service firebase.storage {
     }
 
     function isImageWithinLimit() {
-      return request.resource.size < 5 * 1024 * 1024
+      return request.resource.size < 800 * 1024
         && request.resource.contentType.matches('image/(jpeg|png|webp)');
     }
 
