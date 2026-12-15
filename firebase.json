@@ -1,1 +1,15 @@
-{"firestore":{"rules":"firestore.rules"},"functions":[{"codebase":"default","runtime":"nodejs20","source":"functions"}],"storage":{"rules":"storage.rules"}}
+{
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "functions": [
+    {
+      "codebase": "default",
+      "runtime": "nodejs22",
+      "source": "functions"
+    }
+  ],
+  "storage": {
+    "rules": "storage.rules"
+  }
+}
