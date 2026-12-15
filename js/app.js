@@ -9,13 +9,14 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const appEl = $('#app');
 const modalRoot = $('#modal-root');
 const toastRoot = $('#toast-root');
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
 const addDaysIso = (days) => {
   const date = new Date(); date.setDate(date.getDate() + days);
   return date.toISOString().slice(0, 10);
 };
 const addYearsIso = (iso, years) => {
-  const date = new Date(`${iso}T00:00:00`); date.setFullYear(date.getFullYear() + years);
+  const [y, m, d] = iso.split('-').map(Number);
+  const date = new Date(Date.UTC(y + years, m - 1, d));
   return date.toISOString().slice(0, 10);
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
