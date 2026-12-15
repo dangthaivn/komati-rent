@@ -907,13 +907,13 @@ function zipStore(files) {
   for (const [name, text] of files) {
     const nameBytes = enc.encode(name); const data = enc.encode(text); const crc = crc32(data);
     const head = new DataView(new ArrayBuffer(30));
-    head.setUint32(0, 0x04034b50, true); head.setUint16(4, 20, true); head.setUint16(8, 0x0800, true);
+    head.setUint32(0, 0x04034b50, true); head.setUint16(4, 20, true); head.setUint16(6, 0x0800, true); head.setUint16(8, 0, true);
     head.setUint32(14, crc, true); head.setUint32(18, data.length, true); head.setUint32(22, data.length, true);
     head.setUint16(26, nameBytes.length, true);
     chunks.push(new Uint8Array(head.buffer), nameBytes, data);
     const cen = new DataView(new ArrayBuffer(46));
     cen.setUint32(0, 0x02014b50, true); cen.setUint16(4, 20, true); cen.setUint16(6, 20, true);
-    cen.setUint16(10, 0x0800, true); cen.setUint32(16, crc, true);
+    cen.setUint16(8, 0x0800, true); cen.setUint16(10, 0, true); cen.setUint32(16, crc, true);
     cen.setUint32(20, data.length, true); cen.setUint32(24, data.length, true);
     cen.setUint16(28, nameBytes.length, true); cen.setUint32(42, offset, true);
     central.push(new Uint8Array(cen.buffer), nameBytes);
