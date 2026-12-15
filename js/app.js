@@ -447,7 +447,8 @@ function adminAccounts() {
 function adminSettings() {
   const s = state.settings;
   return `<section class="settings-grid">
-  <article class="card"><h2>Thông tin & Đơn giá</h2><form id="settings-form">
+  <form id="settings-form" class="settings-side">
+  <article class="card"><h2>Thông tin & Đơn giá</h2>
     <div class="form-grid">
       ${field('Tên nhà trọ', 'houseName', s.houseName || 'KOMATI Rent', 'required')}
       ${field('Địa chỉ', 'address', s.address || '')}
@@ -460,7 +461,8 @@ function adminSettings() {
       ${field('Phí wifi', 'wifiFee', s.wifiFee ?? 0, 'required', 'number')}
       ${field('Phí dịch vụ', 'defaultServiceFee', s.defaultServiceFee ?? 100000, 'required', 'number')}
     </div>
-    <h3>Ngân hàng VietQR</h3>
+  </article>
+  <article class="card"><h2>Ngân hàng VietQR</h2>
     <div class="form-grid">
       ${selectField('Ngân hàng', 'bankName', [['', '— Chọn ngân hàng —'], ...BANKS.map(([name]) => [name, name])], s.bankName || '')}
       ${field('Số tài khoản', 'bankAccount', s.bankAccount || '', 'inputmode="numeric"')}
@@ -468,7 +470,7 @@ function adminSettings() {
     </div>
     <button class="btn primary" type="submit">Lưu cài đặt</button>
     ${vietQrUrl(s, 0, 'KOMATI RENT') ? `<div class="qr-box"><img alt="VietQR mẫu" src="${esc(vietQrUrl(s, 0, 'KOMATI RENT'))}"><span>${esc(s.bankName || '')} · ${esc(s.bankAccount || '')}<br>${esc(s.accountHolder || '')}</span></div>` : '<p class="muted small">Chọn ngân hàng + nhập số tài khoản để hóa đơn tự hiện mã VietQR đúng số tiền.</p>'}
-  </form></article>
+  </article></form>
   <div class="settings-side">
     <article class="card"><h2>Đổi mật khẩu Admin</h2>
       <p class="muted">Nhập mật khẩu cũ để xác thực lại, rồi nhập mật khẩu mới (ít nhất 6 ký tự).</p>
