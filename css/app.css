@@ -99,3 +99,10 @@ th,td{padding:12px 13px;border-bottom:1px solid var(--line);text-align:left;vert
 .contract-paper{background:#fff;border:1px solid var(--line);border-radius:14px;padding:28px 34px;font-family:"Times New Roman",serif;font-size:17px;line-height:1.55;max-height:62dvh;overflow:auto}
 .contract-paper p{margin:4px 0}.contract-paper .center{text-align:center}.contract-paper .contract-title{font-size:21px;font-weight:700;margin:14px 0}
 @media(max-width:900px){.member-row{grid-template-columns:1fr 1fr}.contract-paper{padding:18px}}
+.settings-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(320px,.85fr);gap:16px;align-items:start}
+.settings-side{display:grid;gap:16px}
+.money-grid{display:grid;grid-template-columns:repeat(3,minmax(130px,180px));gap:12px;margin:6px 0 14px}
+.form-grid.one{grid-template-columns:1fr}
+.password-status{display:none;margin-top:12px;padding:11px 13px;border-radius:12px;background:#eef4f2}
+.password-status.show{display:block}.password-status.ok{background:#e2f4e8;color:#14532d}.password-status.error{background:#fde8e8;color:#7f1d1d}
+@media(max-width:1000px){.settings-grid{grid-template-columns:1fr}.money-grid{grid-template-columns:repeat(2,minmax(130px,1fr))}}

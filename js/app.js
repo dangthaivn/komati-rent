@@ -299,6 +299,7 @@ function shell(nav, title, subtitle, content) {
     </main>
   </div>
   <nav class="mobile-nav">${navHtml}<button data-action="logout"><span>⎋</span>Thoát</button></nav>`;
+  $('#admin-password-btn')?.addEventListener('click', onAdminPasswordClick);
 }
 
 function renderAdmin() {
@@ -445,35 +446,81 @@ function adminAccounts() {
 
 function adminSettings() {
   const s = state.settings;
-  return `<section class="grid-2"><article class="card"><h2>Nhà trọ & đơn giá</h2><form id="settings-form"><div class="form-grid">
-    ${field('Tên nhà trọ', 'houseName', s.houseName || 'KOMATI Rent', 'required')}
-    ${field('Địa chỉ', 'address', s.address || '')}
-    ${field('Đơn giá điện mặc định (đ/kWh)', 'defaultElectricPrice', s.defaultElectricPrice ?? 3500, 'required min="0"', 'number')}
-    ${field('Đơn giá nước mặc định (đ/m³)', 'defaultWaterPrice', s.defaultWaterPrice ?? 15000, 'required min="0"', 'number')}
-    ${field('Phí dịch vụ mặc định/tháng', 'defaultServiceFee', s.defaultServiceFee ?? 100000, 'required min="0"', 'number')}
-    ${field('Phí vệ sinh/tháng', 'garbageFee', s.garbageFee ?? 0, 'required min="0"', 'number')}
-    ${field('Phí wifi/tháng', 'wifiFee', s.wifiFee ?? 0, 'required min="0"', 'number')}
-    ${field('Ngày chốt số hằng tháng', 'dueDay', s.dueDay ?? 5, 'required min="1" max="28"', 'number')}
-    <div class="field full"><h3>Ngân hàng nhận chuyển khoản (VietQR)</h3></div>
-    ${selectField('Ngân hàng', 'bankName', [['', '— Chọn ngân hàng —'], ...BANKS.map(([name]) => [name, name])], s.bankName || '')}
-    ${field('Số tài khoản', 'bankAccount', s.bankAccount || '', 'inputmode="numeric"')}
-    ${field('Tên chủ tài khoản (không dấu)', 'accountHolder', s.accountHolder || '')}
-  </div><button class="btn primary" type="submit">Lưu cài đặt</button>
-  ${vietQrUrl(s, 0, 'KOMATI RENT') ? `<div class="qr-box"><img alt="VietQR mẫu" src="${esc(vietQrUrl(s, 0, 'KOMATI RENT'))}"><span>${esc(s.bankName || '')} · ${esc(s.bankAccount || '')}<br>${esc(s.accountHolder || '')}</span></div>` : '<p class="muted small">Chọn ngân hàng + nhập số tài khoản để hóa đơn tự hiện mã VietQR đúng số tiền.</p>'}
+  return `<section class="settings-grid">
+  <article class="card"><h2>Thông tin & Đơn giá</h2><form id="settings-form">
+    <div class="form-grid">
+      ${field('Tên nhà trọ', 'houseName', s.houseName || 'KOMATI Rent', 'required')}
+      ${field('Địa chỉ', 'address', s.address || '')}
+      ${field('Số điện thoại', 'phone', s.phone || '', 'inputmode="tel" autocomplete="tel"')}
+    </div>
+    <div class="money-grid">
+      ${field('Đơn giá điện', 'defaultElectricPrice', s.defaultElectricPrice ?? 3500, 'required', 'number')}
+      ${field('Đơn giá nước', 'defaultWaterPrice', s.defaultWaterPrice ?? 15000, 'required', 'number')}
+      ${field('Phí vệ sinh', 'garbageFee', s.garbageFee ?? 0, 'required', 'number')}
+      ${field('Phí wifi', 'wifiFee', s.wifiFee ?? 0, 'required', 'number')}
+      ${field('Phí dịch vụ', 'defaultServiceFee', s.defaultServiceFee ?? 100000, 'required', 'number')}
+    </div>
+    <h3>Ngân hàng VietQR</h3>
+    <div class="form-grid">
+      ${selectField('Ngân hàng', 'bankName', [['', '— Chọn ngân hàng —'], ...BANKS.map(([name]) => [name, name])], s.bankName || '')}
+      ${field('Số tài khoản', 'bankAccount', s.bankAccount || '', 'inputmode="numeric"')}
+      ${field('Tên chủ tài khoản (không dấu)', 'accountHolder', s.accountHolder || '')}
+    </div>
+    <button class="btn primary" type="submit">Lưu cài đặt</button>
+    ${vietQrUrl(s, 0, 'KOMATI RENT') ? `<div class="qr-box"><img alt="VietQR mẫu" src="${esc(vietQrUrl(s, 0, 'KOMATI RENT'))}"><span>${esc(s.bankName || '')} · ${esc(s.bankAccount || '')}<br>${esc(s.accountHolder || '')}</span></div>` : '<p class="muted small">Chọn ngân hàng + nhập số tài khoản để hóa đơn tự hiện mã VietQR đúng số tiền.</p>'}
   </form></article>
-  <div>
-  <article class="card"><h2>Đổi mật khẩu Admin</h2><p class="muted">Bắt buộc nhập mật khẩu cũ để xác thực lại trước khi lưu mật khẩu mới.</p>
-    <form id="admin-password-form">
-    ${field('Mật khẩu cũ', 'currentPassword', '', 'required autocomplete="current-password"', 'password')}
-    ${field('Mật khẩu mới', 'password', '', 'required minlength="6" autocomplete="new-password"', 'password')}
-    ${field('Nhập lại mật khẩu mới', 'confirm', '', 'required minlength="6" autocomplete="new-password"', 'password')}
-    <button class="btn primary" type="submit">Đổi mật khẩu Admin</button></form></article>
-  <article class="card" style="margin-top:16px"><h2>Dọn dữ liệu mẫu</h2>
-    <p class="muted">Xóa sạch dữ liệu test P101, P102, P103, tenant1, tenant2 cùng hợp đồng/hóa đơn/thanh toán/báo hỏng liên quan để nhập dữ liệu thật. Không xóa phòng/tài khoản khác.</p>
-    <button class="btn danger" data-action="cleanup-test">Xóa dữ liệu mẫu</button></article>
-  <article class="card" style="margin-top:16px"><h2>Nhật ký kiểm tra gần đây</h2>
-    ${state.auditLogs.length ? `<div class="list">${state.auditLogs.slice(0,15).map(l=>`<div class="list-item"><div><b>${esc(l.action||'')}</b><div class="muted small">${esc(l.summary||'')}</div></div></div>`).join('')}</div>` : '<div class="muted">Chưa có nhật ký.</div>'}
-  </article></div></section>`;
+  <div class="settings-side">
+    <article class="card"><h2>Đổi mật khẩu Admin</h2>
+      <p class="muted">Nhập mật khẩu cũ để xác thực lại, rồi nhập mật khẩu mới (ít nhất 6 ký tự).</p>
+      <div class="form-grid one">
+        <div class="field"><label>Mật khẩu cũ</label><input class="input" id="admin-current-password" type="password" autocomplete="current-password"></div>
+        <div class="field"><label>Mật khẩu mới</label><input class="input" id="admin-new-password" type="password" autocomplete="new-password"></div>
+        <div class="field"><label>Nhập lại mật khẩu mới</label><input class="input" id="admin-confirm-password" type="password" autocomplete="new-password"></div>
+      </div>
+      <button class="btn primary" type="button" id="admin-password-btn">Đổi mật khẩu Admin</button>
+      <div id="admin-password-status" class="password-status" role="status" aria-live="polite"></div>
+    </article>
+    <article class="card"><h2>Dọn dữ liệu mẫu</h2>
+      <p class="muted">Xóa sạch dữ liệu test P101, P102, P103, tenant1, tenant2 cùng hợp đồng/hóa đơn/thanh toán/báo hỏng liên quan để nhập dữ liệu thật. Không xóa tài khoản Admin, phòng/tài khoản khác.</p>
+      <button class="btn danger" data-action="cleanup-test">Xóa dữ liệu mẫu</button></article>
+    <article class="card"><h2>Nhật ký kiểm tra gần đây</h2>
+      ${state.auditLogs.length ? `<div class="list">${state.auditLogs.slice(0,10).map(l=>`<div class="list-item"><div><b>${esc(l.action||'')}</b><div class="muted small">${esc(l.summary||'')}</div></div></div>`).join('')}</div>` : '<div class="muted">Chưa có nhật ký.</div>'}
+    </article>
+  </div></section>`;
+}
+async function onAdminPasswordClick() {
+  const btn = $('#admin-password-btn');
+  const status = $('#admin-password-status');
+  const show = (msg, ok = false) => {
+    if (status) { status.textContent = msg; status.className = `password-status show ${ok ? 'ok' : 'error'}`; }
+    toast(msg, ok ? 'ok' : 'error');
+  };
+  const current = $('#admin-current-password')?.value || '';
+  const password = $('#admin-new-password')?.value || '';
+  const confirm = $('#admin-confirm-password')?.value || '';
+  if (!current) return show('Vui lòng nhập mật khẩu cũ.');
+  if (password.length < 6) return show('Mật khẩu mới phải có ít nhất 6 ký tự.');
+  if (password !== confirm) return show('Hai mật khẩu mới chưa khớp.');
+  if (!state.fb?.auth?.currentUser) return show('Phiên đăng nhập đã hết. Vui lòng đăng nhập lại rồi đổi mật khẩu.');
+  btn.disabled = true; btn.textContent = 'Đang đổi mật khẩu…';
+  if (status) { status.textContent = 'Đang xác thực mật khẩu cũ…'; status.className = 'password-status show'; }
+  try {
+    const user = state.fb.auth.currentUser;
+    const credential = state.fb.EmailAuthProvider.credential(user.email, current);
+    await state.fb.reauthenticateWithCredential(user, credential);
+    await state.fb.updatePassword(user, password);
+    await state.fb.updateDoc(state.fb.doc(state.fb.db, 'users', state.profile.id), {
+      mustChangePassword: false, passwordChangedAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    }).catch(() => {});
+    $('#admin-current-password').value = ''; $('#admin-new-password').value = ''; $('#admin-confirm-password').value = '';
+    show('Đã đổi mật khẩu Admin thành công.', true);
+  } catch (error) {
+    show(error?.code?.includes('requires-recent-login')
+      ? 'Phiên đăng nhập đã cũ. Vui lòng đăng xuất, đăng nhập lại rồi đổi mật khẩu.'
+      : friendlyAuthError(error));
+  } finally {
+    btn.disabled = false; btn.textContent = 'Đổi mật khẩu Admin';
+  }
 }
 
 function renderTenant() {
@@ -636,7 +683,7 @@ function meterEntryForm() {
         });
         writes.push({ collection: 'invoices', id, data: {
           roomId: room.id, contractId: contract.id, period, representativeName: contract.representativeName || '',
-          ...calc, paidAmount: 0, status: 'unpaid', dueDay: state.settings.dueDay ?? 5,
+          ...calc, paidAmount: 0, status: 'unpaid', dueDay: 5,
           createdBy: state.profile.id, updatedBy: state.profile.id, createdAt: new Date().toISOString(),
         } });
       }
@@ -1336,15 +1383,14 @@ document.addEventListener('input', (event) => {
 });
 
 document.addEventListener('submit', async (event) => {
-  if (event.target.id === 'admin-password-form') { await changePassword(event); return; }
   if (event.target.id !== 'settings-form') return;
   event.preventDefault();
   const data = Object.fromEntries(new FormData(event.target));
   await applyWrites([{ collection: 'settings', id: 'general', data: {
-    houseName: data.houseName.trim(), address: data.address.trim(),
+    houseName: data.houseName.trim(), address: data.address.trim(), phone: (data.phone || '').trim(),
     defaultElectricPrice: parseMoney(data.defaultElectricPrice), defaultWaterPrice: parseMoney(data.defaultWaterPrice),
     defaultServiceFee: parseMoney(data.defaultServiceFee), garbageFee: parseMoney(data.garbageFee),
-    wifiFee: parseMoney(data.wifiFee), dueDay: Number(data.dueDay),
+    wifiFee: parseMoney(data.wifiFee),
     bankBin: bankBinFor(data.bankName), bankName: data.bankName.trim(),
     bankAccount: data.bankAccount.replace(/\s/g, ''), accountHolder: data.accountHolder.trim().toUpperCase(),
   } }]);
