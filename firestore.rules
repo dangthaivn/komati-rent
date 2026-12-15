@@ -1,0 +1,176 @@
+rules_version = '2';
+
+// QUẢN LÝ NHÀ TRỌ — Firestore Security Rules
+// Nguyên tắc: mặc định CẤM. Admin toàn quyền nghiệp vụ.
+// Người thuê chỉ đọc dữ liệu gắn với roomId trong hồ sơ users/{uid} của chính mình.
+// Tạo/khóa/xóa tài khoản Auth đi qua Cloud Functions (Admin SDK), không qua client.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function profilePath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function hasProfile() {
+      return signedIn() && exists(profilePath());
+    }
+
+    function profile() {
+      return get(profilePath()).data;
+    }
+
+    function isActiveUser() {
+      return hasProfile() && profile().status == 'active';
+    }
+
+    function isAdmin() {
+      return isActiveUser() && profile().role == 'admin';
+    }
+
+    function isTenant() {
+      return isActiveUser() && profile().role == 'tenant';
+    }
+
+    function myRoomId() {
+      return profile().roomId;
+    }
+
+    function isOwnRoom(roomId) {
+      return isTenant() && roomId == myRoomId();
+    }
+
+    function nonNegative(value) {
+      return value is number && value >= 0;
+    }
+
+    function validRoom(data) {
+      return data.code is string && data.code.size() > 0 && data.code.size() <= 30
+        && data.status in ['vacant', 'occupied', 'maintenance']
+        && nonNegative(data.baseRent)
+        && data.maxOccupants is number && data.maxOccupants >= 1;
+    }
+
+    function validContract(data) {
+      return data.roomId is string
+        && data.status in ['active', 'ended']
+        && data.startDate is string && data.endDate is string
+        && nonNegative(data.deposit) && nonNegative(data.rent)
+        && nonNegative(data.electricPrice) && nonNegative(data.waterPrice)
+        && nonNegative(data.initialElectricReading)
+        && nonNegative(data.initialWaterReading);
+    }
+
+    function validInvoice(data) {
+      return data.roomId is string
+        && data.period is string
+        && data.status in ['unpaid', 'partial', 'paid']
+        && nonNegative(data.total) && nonNegative(data.paidAmount)
+        && data.paidAmount <= data.total;
+    }
+
+    // ---------- users ----------
+    match /users/{uid} {
+      // Đọc hồ sơ của chính mình hoặc Admin đọc mọi hồ sơ.
+      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+
+      // Client không tự tạo/xóa tài khoản. Admin tạo bằng Cloud Function;
+      // tài khoản Admin đầu tiên tạo thủ công trong Firebase Console.
+      allow create, delete: if false;
+
+      // Admin sửa hồ sơ; người dùng chỉ được tự tắt cờ đổi mật khẩu lần đầu
+      // sau khi đã đổi mật khẩu bằng Firebase Auth.
+      allow update: if isAdmin()
+        || (signedIn() && request.auth.uid == uid
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['mustChangePassword', 'passwordChangedAt', 'updatedAt'])
+            && request.resource.data.mustChangePassword == false);
+    }
+
+    // ---------- rooms ----------
+    match /rooms/{roomId} {
+      allow get: if isAdmin() || isOwnRoom(roomId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && validRoom(request.resource.data);
+      allow delete: if isAdmin() && resource.data.status == 'vacant';
+    }
+
+    // ---------- occupants ----------
+    match /occupants/{occupantId} {
+      allow read: if isAdmin() || isOwnRoom(resource.data.roomId);
+      allow create, update: if isAdmin()
+        && request.resource.data.roomId is string
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() > 0
+        && request.resource.data.status in ['active', 'moved_out'];
+      allow delete: if isAdmin();
+    }
+
+    // ---------- contracts ----------
+    match /contracts/{contractId} {
+      allow read: if isAdmin() || isOwnRoom(resource.data.roomId);
+      allow create, update: if isAdmin() && validContract(request.resource.data);
+      // Không xóa hợp đồng để giữ lịch sử; thanh lý chỉ đổi status = ended.
+      allow delete: if false;
+    }
+
+    // ---------- invoices (Phase 2) ----------
+    match /invoices/{invoiceId} {
+      allow read: if isAdmin() || isOwnRoom(resource.data.roomId);
+      allow create, update: if isAdmin() && validInvoice(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // ---------- payments (Phase 2) ----------
+    match /payments/{paymentId} {
+      allow read: if isAdmin() || isOwnRoom(resource.data.roomId);
+      allow create, update: if isAdmin()
+        && request.resource.data.roomId is string
+        && request.resource.data.invoiceId is string
+        && request.resource.data.amount is number
+        && request.resource.data.amount > 0;
+      allow delete: if isAdmin();
+    }
+
+    // ---------- maintenanceTickets (Phase 3) ----------
+    match /maintenanceTickets/{ticketId} {
+      allow read: if isAdmin() || isOwnRoom(resource.data.roomId);
+      allow create: if isAdmin()
+        || (isOwnRoom(request.resource.data.roomId)
+            && request.resource.data.createdBy == request.auth.uid
+            && request.resource.data.status == 'pending'
+            && request.resource.data.category in ['electric', 'water', 'furniture', 'other']
+            && request.resource.data.description is string
+            && request.resource.data.description.size() > 0
+            && request.resource.data.description.size() <= 2000);
+      // Người thuê không tự đổi trạng thái/chi phí sửa chữa.
+      allow update, delete: if isAdmin();
+    }
+
+    // ---------- settings ----------
+    match /settings/{settingId} {
+      allow read: if isActiveUser();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ---------- auditLogs ----------
+    match /auditLogs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.action is string;
+      // Nhật ký không sửa, không xóa từ client.
+      allow update, delete: if false;
+    }
+
+    // Mọi collection khác: cấm.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

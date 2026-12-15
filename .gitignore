@@ -1,0 +1,11 @@
+# Không bao giờ commit khóa bí mật lên repo Public
+*service-account*.json
+*serviceAccount*.json
+*.pem
+*.key
+.env
+.env.*
+functions/.env
+functions/node_modules/
+node_modules/
+.firebaserc

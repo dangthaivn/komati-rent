@@ -1,0 +1,52 @@
+rules_version = '2';
+
+// Ảnh báo hỏng: maintenance/{roomId}/{uid}/{fileName}
+// Chỉ Admin hoặc đúng người thuê của phòng đó được xem.
+// Người thuê chỉ tải ảnh vào thư mục của chính mình, ảnh tối đa 5 MB.
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function profile() {
+      return firestore.get(
+        /databases/(default)/documents/users/$(request.auth.uid)
+      ).data;
+    }
+
+    function isAdmin() {
+      return signedIn() && profile().role == 'admin' && profile().status == 'active';
+    }
+
+    function isTenantOf(roomId) {
+      return signedIn()
+        && profile().role == 'tenant'
+        && profile().status == 'active'
+        && profile().roomId == roomId;
+    }
+
+    function isImageWithinLimit() {
+      return request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    match /maintenance/{roomId}/{uid}/{fileName} {
+      allow read: if isAdmin() || isTenantOf(roomId);
+      allow create, update: if (isAdmin() || (isTenantOf(roomId) && uid == request.auth.uid))
+        && isImageWithinLimit();
+      allow delete: if isAdmin();
+    }
+
+    // Ảnh giấy tờ nếu sau này cần: chỉ Admin, người thuê không xem qua app.
+    match /private-documents/{roomId}/{fileName} {
+      allow read, write: if isAdmin() && isImageWithinLimit();
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
