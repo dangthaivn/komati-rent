@@ -167,3 +167,7 @@ th,td{padding:12px 13px;border-bottom:1px solid var(--line);text-align:left;vert
 .contract-preview{white-space:pre-wrap;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px;max-height:46vh;overflow:auto;font-family:inherit;font-size:13.5px}
 .agree-row{display:flex;gap:28px;margin:10px 0}
 .template-upload{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.thu-chi{grid-template-columns:1.2fr 1.2fr .8fr}
+.diff-pos{color:#15803d}.diff-neg{color:#dc2626}
+.chart-note{margin-top:14px;padding-top:8px}
+.year-select{max-width:150px;margin-left:auto}

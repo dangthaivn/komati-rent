@@ -188,6 +188,11 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    // ---------- privateSettings (thông tin chủ nhà, chỉ Chủ trọ) ----------
+    match /privateSettings/{docId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+
     // ---------- monthlyExpenses (chỉ Chủ trọ) ----------
     match /monthlyExpenses/{period} {
       allow read, create, update, delete: if isAdmin();

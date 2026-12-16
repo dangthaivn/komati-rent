@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v15';
+const APP_VERSION = 'v16';
 
 const state = {
   fb: null,
@@ -29,7 +29,7 @@ const state = {
   profile: null,
   view: 'dashboard',
   rooms: [], occupants: [], contracts: [], users: [],
-  invoices: [], payments: [], maintenanceTickets: [], settings: {}, monthlyExpenses: [], dashYear: new Date().getFullYear(), memberSearch: '', memberSort: 'az', memberFilter: 'active',
+  invoices: [], payments: [], maintenanceTickets: [], settings: {}, monthlyExpenses: [], ownerInfo: {}, dashYear: new Date().getFullYear(), memberSearch: '', memberSort: 'az', memberFilter: 'active',
   roomFilter: 'all', search: '', loading: true, period: currentPeriod(), auditLogs: [],
 };
 
@@ -106,6 +106,8 @@ async function loadData() {
     state.maintenanceTickets = rows(tickets);
     state.settings = settings.exists() ? { id: 'general', ...settings.data() } : {};
     state.monthlyExpenses = rows(expenses);
+    if (p.role === 'admin') { const own = await fb.getDoc(fb.doc(fb.db, 'privateSettings', 'owner')).catch(() => null);
+      state.ownerInfo = own?.exists() ? own.data() : {}; }
     state.auditLogs = rows(audits).sort((a,b)=>String(b.createdAt?.seconds||b.createdAt||'').localeCompare(String(a.createdAt?.seconds||a.createdAt||''))).slice(0,50);
   } else {
     const [room, occupants, contracts, invoices, payments, tickets, settings] = await Promise.all([
@@ -163,7 +165,7 @@ function openModal(html, wide = false) {
 function closeModal() { modalRoot.innerHTML = ''; }
 const MONEY_FIELDS = new Set(['defaultElectricPrice','defaultWaterPrice','defaultServiceFee','garbageFee','wifiFee',
   'amount','otherFee','repairCost','baseRent','deposit','rent','electricPrice','waterPrice','monthlyServiceFee',
-  'cleaningFee','deductions','otherCharges']);
+  'cleaningFee','deductions','otherCharges','tax','electric','water','vsmt','depreciation','serviceFee']);
 const EYE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
 const eyeBtn = () => `<button type="button" class="eye-btn" data-eye aria-label="Hiện mật khẩu">${EYE_SVG}</button>`;
 document.addEventListener('click', (event) => {
@@ -389,7 +391,6 @@ function shell(nav, title, subtitle, content) {
   $('#member-sort')?.addEventListener('change', (e) => { state.memberSort = e.target.value; render(); });
   $('#member-filter')?.addEventListener('change', (e) => { state.memberFilter = e.target.value; render(); });
   $('#contract-template-file')?.addEventListener('change', uploadContractTemplate);
-  $('#download-template-standard')?.addEventListener('click', downloadStandardTemplate);
 }
 
 function renderAdmin() {
@@ -584,14 +585,14 @@ function adminSettings() {
     <div class="form-grid">
       ${field('Tên nhà trọ', 'houseName', s.houseName || 'KOMATI Rent', 'required')}
       ${field('Địa chỉ nhà trọ', 'address', s.address || '')}
-      ${field('Số điện thoại nhà trọ', 'phone', s.phone || '', 'inputmode="tel" autocomplete="tel"')}
-      ${field('Họ và tên chủ trọ', 'ownerName', s.ownerName || '')}
-      ${field('Địa chỉ thường trú', 'ownerAddress', s.ownerAddress || '')}
-      ${field('Số điện thoại chủ trọ', 'ownerPhone', s.ownerPhone || '', 'inputmode="tel"')}
+      ${field('Số điện thoại', 'phone', s.phone || '', 'inputmode="tel" autocomplete="tel"')}
     </div>
     <div class="template-upload">
-      <label class="btn soft">Tải lên file hợp đồng (.docx)<input type="file" id="contract-template-file" accept=".docx" hidden></label>
-      <button type="button" class="btn ghost" id="download-template-standard">Tải file Word mẫu chuẩn</button>
+      <button type="button" class="btn soft" data-action="owner-info">Nhập thông tin chủ nhà</button>
+      <span class="muted small">${state.ownerInfo?.fullName ? `Bên A: ${esc(state.ownerInfo.fullName)}` : 'Chưa nhập thông tin Bên A.'}</span>
+    </div>
+    <div class="template-upload">
+      <label class="btn soft">Tải lên file hợp đồng (mẫu) (.docx)<input type="file" id="contract-template-file" accept=".docx" hidden></label>
       <span class="muted small" id="template-status">${s.contractTemplateName ? `Đã tải: ${esc(s.contractTemplateName)}` : 'Chưa tải file mẫu, dùng mẫu mặc định.'}</span>
     </div>
   </article>
@@ -802,7 +803,7 @@ function meterEntryForm() {
   openModal(`<h2>Chốt điện nước ${periodLabel(period)}</h2>
   <p class="muted">Chỉ số cũ tự lấy từ hóa đơn tháng trước (hoặc chỉ số đầu hợp đồng). Phí vệ sinh/wifi/phí dịch vụ điền sẵn từ Cài đặt, sửa trực tiếp từng dòng được. Phòng đã có hóa đơn tháng này bị khóa, không tạo trùng.</p>
   <form id="meter-form"><div class="table-wrap"><table class="meter-table"><thead><tr>
-    <th>Phòng</th><th>Điện cũ → mới</th><th>Nước cũ → mới</th><th>Phí vệ sinh</th><th>Wifi</th><th>Phí dịch vụ</th><th>Ghi chú</th></tr></thead><tbody>
+    <th>Phòng</th><th>Điện cũ → mới</th><th>Nước cũ → mới</th><th>Phí vệ sinh</th><th>Wifi</th><th>Phí dịch vụ</th><th>Tổng tiền</th><th>Ghi chú</th></tr></thead><tbody>
   ${occupied.map((room) => {
     const contract = activeContractForRoom(room.id);
     const old = previousReadings(contract, period);
@@ -817,10 +818,30 @@ function meterEntryForm() {
     <td>${moneyInputHtml(`c_${room.id}`, cleaning, dis)}</td>
     <td>${moneyInputHtml(`wf_${room.id}`, wifi, dis)}</td>
     <td>${moneyInputHtml(`o_${room.id}`, service, dis)}</td>
+    <td class="nowrap"><b data-meter-total="${room.id}">—</b></td>
     <td><input class="input meter-note" name="n_${room.id}" placeholder="Ghi chú" ${dis}></td></tr>`;
   }).join('')}</tbody></table></div>
   <div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
   <button class="btn primary" type="submit">Tạo hóa đơn</button></div></form>`, true);
+  const recalcMeter = () => {
+    const form = $('#meter-form'); if (!form) return;
+    const data = Object.fromEntries(new FormData(form));
+    occupied.forEach((room) => {
+      const el = form.querySelector(`[data-meter-total="${room.id}"]`); if (!el) return;
+      try {
+        const contract = activeContractForRoom(room.id);
+        const old = previousReadings(contract, period);
+        const calc = calculateInvoice(contract, state.settings, { ...old,
+          electricNew: Number(data[`e_${room.id}`]) || old.electricOld,
+          waterNew: Number(data[`w_${room.id}`]) || old.waterOld,
+          garbageFee: parseMoney(data[`c_${room.id}`]), wifiFee: parseMoney(data[`wf_${room.id}`]),
+          serviceFee: parseMoney(data[`o_${room.id}`]), otherFee: 0 });
+        el.textContent = money(calc.total);
+      } catch (e) { el.textContent = '—'; }
+    });
+  };
+  $('#meter-form').addEventListener('input', recalcMeter);
+  recalcMeter();
   $('#meter-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget));
@@ -1130,10 +1151,10 @@ function contractLines(contract = null) {
     'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', 'Độc lập – Tự do – Hạnh phúc', '',
     'HỢP ĐỒNG THUÊ PHÒNG TRỌ', '',
     `Hôm nay, ngày ${new Date().toLocaleDateString('vi-VN')}, tại ${v(state.settings.houseName, 'KOMATI Rent')}${state.settings.address ? `, ${state.settings.address}` : ''}, chúng tôi gồm:`, '',
-    'BÊN CHO THUÊ (Bên A): Chủ nhà trọ ' + v(state.settings.houseName, 'KOMATI Rent') + (state.settings.address ? ` — ${state.settings.address}` : '') + '.',
-    `BÊN THUÊ (Bên B): Ông/Bà ${v(contract?.representativeName)} — Số điện thoại: ${v(contract?.representativePhone)} — CCCD: ${v(rep?.cccdMasked)}.`,
+    `BÊN CHO THUÊ (Bên A): Ông/Bà ${v(contract?.ownerName || state.ownerInfo?.fullName)} — Địa chỉ thường trú: ${v(contract?.ownerAddress || state.ownerInfo?.address)} — Số điện thoại: ${v(contract?.ownerPhone || state.ownerInfo?.phone)} — CCCD: ${v(contract?.ownerCccd || state.ownerInfo?.cccd)}.`,
+    `BÊN THUÊ (Bên B): Ông/Bà ${v(contract?.representativeName)} — Số điện thoại: ${v(contract?.representativePhone)} — CCCD: ${v(contract?.representativeCccd || rep?.cccdFull || rep?.cccdMasked)}.`,
     ...(others.length ? ['Thành viên ở chung:', ...others.map((o, i) =>
-      `  ${i + 1}. ${o.fullName} — SĐT: ${v(o.phone, '—')} — CCCD: ${v(o.cccdMasked, '—')} — Ngày vào ở: ${dateText(o.moveInDate)}`)] : []),
+      `  ${i + 1}. ${o.fullName} — SĐT: ${v(o.phone, '—')} — CCCD: ${v(o.cccdFull || o.cccdMasked, '—')} — Ngày vào ở: ${dateText(o.moveInDate)}`)] : []),
     '', 'Hai bên thỏa thuận ký hợp đồng thuê phòng trọ với các điều khoản sau:', '',
     `Điều 1. Phòng thuê: Phòng ${v(room?.code)}${room?.floor ? `, tầng ${room.floor}` : ''}${room?.area ? `, diện tích ${room.area} m²` : ''}.`,
     `Điều 2. Thời hạn thuê: từ ngày ${contract ? dateText(contract.startDate) : '………………'} đến ngày ${contract ? dateText(contract.endDate) : '………………'}.`,
@@ -1505,6 +1526,8 @@ document.addEventListener('click', async (event) => {
     if (action === 'contract-liquidate') contractLiquidateForm(state.contracts.find((c) => c.id === id));
     if (action === 'account-add') accountForm();
     if (action === 'member-add') memberAddForm();
+    if (action === 'manager-add') managerAddForm();
+    if (action === 'owner-info') ownerInfoForm();
     if (action === 'expense-edit') expenseForm();
     if (action === 'my-password') { openModal(`<h2>Đổi mật khẩu</h2>${PASSWORD_GUIDE}<form id="my-password-form"><div class="form-grid one">
       ${field('Mật khẩu cũ', 'currentPassword', '', 'required autocomplete="current-password"', 'password')}
@@ -1617,7 +1640,7 @@ document.addEventListener('submit', async (event) => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(event.target));
   await applyWrites([{ collection: 'settings', id: 'general', data: {
-    houseName: data.houseName.trim(), ownerName: (data.ownerName || '').trim(), ownerAddress: (data.ownerAddress || '').trim(), ownerPhone: (data.ownerPhone || '').trim(), address: data.address.trim(), phone: (data.phone || '').trim(),
+    houseName: data.houseName.trim(), address: data.address.trim(), phone: (data.phone || '').trim(),
     defaultElectricPrice: parseMoney(data.defaultElectricPrice), defaultWaterPrice: parseMoney(data.defaultWaterPrice),
     defaultServiceFee: parseMoney(data.defaultServiceFee), garbageFee: parseMoney(data.garbageFee),
     wifiFee: parseMoney(data.wifiFee),
@@ -1673,10 +1696,13 @@ function adminDashboardV15() {
     ['Thu khác', sumInv('otherFee'), '#64748b'],
   ].filter(([, v]) => v > 0);
   const shareTot = Math.max(1, shareRows.reduce((s, [, v]) => s + v, 0));
-  const exp = state.monthlyExpenses.find((e) => e.id === currentPeriod() || e.period === currentPeriod()) || {};
-  const thu = { rent: Math.max(sumInv('rent'), expected.rent), electric: sumInv('electricAmount'), water: sumInv('waterAmount'),
-    wifi: Math.max(sumInv('wifiFee'), expected.wifi), garbage: Math.max(sumInv('garbageFee'), expected.garbage),
-    other: sumInv('otherFee') + Math.max(sumInv('serviceFee'), expected.service) };
+  const prevPeriod = previousPeriod(currentPeriod());
+  const prevInv = state.invoices.filter((i) => i.period === prevPeriod);
+  const sumPrev = (k) => prevInv.reduce((s, i) => s + Number(i[k] || 0), 0);
+  const exp = state.monthlyExpenses.find((e) => e.id === prevPeriod || e.period === prevPeriod) || {};
+  const thu = { rent: sumPrev('rent') || expected.rent, electric: sumPrev('electricAmount'), water: sumPrev('waterAmount'),
+    wifi: sumPrev('wifiFee') || expected.wifi, garbage: sumPrev('garbageFee') || expected.garbage,
+    other: sumPrev('otherFee') + (sumPrev('serviceFee') || expected.service) };
   const chiKeys = [['Thuế', 'tax'], ['Điện', 'electric'], ['Nước', 'water'], ['Wifi', 'wifi'], ['Phí VSMT', 'vsmt'], ['Khấu hao tài sản', 'depreciation']];
   const thuRows = [['Tiền phòng', thu.rent], ['Điện', thu.electric], ['Nước', thu.water], ['Wifi', thu.wifi], ['Tiền vệ sinh', thu.garbage], ['Thu khác', thu.other]];
   const thuTot = thuRows.reduce((s, [, v]) => s + v, 0);
@@ -1689,44 +1715,66 @@ function adminDashboardV15() {
   <section class="kpis kpis-5">
     <article class="card kpi"><div class="label">Tổng số phòng</div><div class="value">${total}</div><div class="sub">${occupied} phòng thuê, đạt ${occupancy}%</div></article>
     <article class="card kpi"><div class="label">Người đang ở</div><div class="value">${occupants}</div><div class="sub">Trên ${occupied} phòng đang thuê</div></article>
-    <article class="card kpi"><div class="label">Phiếu báo sửa chữa</div><div class="value">${openTickets.length} phiếu</div><div class="sub">${Object.entries(ticketByRoom).map(([c, n]) => `${esc(c)} (${n})`).join(', ') || 'Không có phiếu chờ'}</div></article>
-    <article class="card kpi"><div class="label">Công nợ</div><div class="value">${money(debt)}</div><div class="sub">${debtRooms.length ? `Phòng ${debtRooms.map(esc).join(', ')}` : 'Không có phòng nợ'}</div></article>
-    <article class="card kpi"><div class="label">Phòng trống</div><div class="value">${vacantRooms.length}</div>
-      <div class="vacant-list">${vacantRooms.length ? vacantRooms.map((r) => `<div><b>${esc(r.code)}</b> · ${money(r.baseRent)}<div class="muted small">${esc(r.area || '—')} m² · tối đa ${esc(r.maxOccupants || '—')} người</div></div>`).join('') : '<div class="sub">Không có phòng trống</div>'}</div></article>
+    <article class="card kpi"><div class="label">Phiếu báo sửa chữa</div><div class="value">${openTickets.length} phiếu</div></article>
+    <article class="card kpi"><div class="label">Phòng trống</div><div class="value">${vacantRooms.length}</div></article>
+    <article class="card kpi"><div class="label">Công nợ</div><div class="value">${money(debt)}</div></article>
   </section>
   <section class="grid-2">
     <article class="card"><div class="section-head"><h2>Doanh thu 12 tháng</h2>
-      <select class="input year-select" id="dash-year">${years.map((y) => `<option value="${y}" ${y === year ? 'selected' : ''}>Năm ${y}</option>`).join('')}</select></div>
+      <select class="input year-select" id="dash-year">
+      <option value="${new Date().getFullYear()}" ${year === new Date().getFullYear() ? 'selected' : ''}>Năm hiện tại</option>
+      <option value="${new Date().getFullYear() - 1}" ${year === new Date().getFullYear() - 1 ? 'selected' : ''}>Năm trước</option>
+      <optgroup label="Chọn năm">${years.map((y) => `<option value="${y}" ${y === year ? 'selected' : ''}>Năm ${y}</option>`).join('')}</optgroup>
+      </select></div>
       <div class="chart chart-12">${months.map((x) => `<div class="chart-col"><div class="chart-bars">
         <div class="bar billed" style="height:${Math.round(x.billed / maxRev * 120)}px" title="Hóa đơn ${money(x.billed)}"></div>
         <div class="bar collected" style="height:${Math.round(x.collected / maxRev * 120)}px" title="Đã thu ${money(x.collected)}"></div></div>
         <span class="month-full">Tháng ${x.m}</span><span class="month-short">T${x.m}</span></div>`).join('')}</div>
-      <div class="muted small">Cột nhạt: tổng hóa đơn · Cột đậm: tiền đã thu.</div></article>
+      <div class="muted small chart-note">Cột nhạt: tổng hóa đơn · Cột đậm: tiền đã thu.</div></article>
     <article class="card"><h2>Tỷ trọng trong ${periodLabel(currentPeriod())}</h2>
       ${shareRows.length ? shareRows.map(([n, v, c]) => `<div class="share"><span>${n}</span><div class="progress"><div style="width:${Math.round(v / shareTot * 100)}%;background:${c}"></div></div><b>${money(v)} (${Math.round(v / shareTot * 100)}%)</b></div>`).join('') : '<div class="muted small">Chưa có số liệu tháng này.</div>'}
     </article>
   </section>
-  <article class="card"><div class="section-head"><h2>Chi phí ${periodLabel(currentPeriod())}</h2>
+  <article class="card"><div class="section-head"><h2>Chi phí ${periodLabel(prevPeriod)}</h2>
     ${isOwner ? '<button class="btn soft" data-action="expense-edit">Nhập chi phí tháng</button>' : ''}</div>
     <div class="thu-chi">
-      <div class="tc-head">THU</div><div class="tc-head">CHI</div>
-      ${thuRows.map(([n, v], idx) => `<div class="tc-row"><span>${n}</span><b>${money(v)}</b></div>
-        <div class="tc-row"><span>${chiKeys[idx][0]}</span><b>${money(Number(exp[chiKeys[idx][1]] || 0))}</b></div>`).join('')}
+      <div class="tc-head">THU</div><div class="tc-head">CHI</div><div class="tc-head">Chênh lệch</div>
+      ${thuRows.map(([n, v], idx) => { const chi = Number(exp[chiKeys[idx][1]] || 0); const diff = v - chi;
+        return `<div class="tc-row"><span>${n}</span><b>${money(v)}</b></div>
+        <div class="tc-row"><span>${chiKeys[idx][0]}</span><b>${money(chi)}</b></div>
+        <div class="tc-row"><b class="${diff >= 0 ? 'diff-pos' : 'diff-neg'}">${diff >= 0 ? '+' : '-'}${money(Math.abs(diff))}</b></div>`; }).join('')}
       <div class="tc-row tc-total"><span>Tổng</span><b>${money(thuTot)}</b></div>
       <div class="tc-row tc-total"><span>Tổng</span><b>${money(chiTot)}</b></div>
+      <div class="tc-row tc-total"><b class="${thuTot - chiTot >= 0 ? 'diff-pos' : 'diff-neg'}">${thuTot - chiTot >= 0 ? '+' : '-'}${money(Math.abs(thuTot - chiTot))}</b></div>
     </div>
-    <div class="muted small">Chênh lệch (Thu - Chi): <b>${money(thuTot - chiTot)}</b></div>
   </article>`;
 }
+function previousPeriod(period) {
+  const [y, m] = String(period).split('-').map(Number);
+  const d = new Date(y, m - 2, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
 function expenseForm() {
-  const period = currentPeriod();
-  const exp = state.monthlyExpenses.find((e) => e.id === period) || {};
+  const period = previousPeriod(currentPeriod());
+  const saved = state.monthlyExpenses.find((e) => e.id === period);
+  const rentCollected = state.invoices.filter((i) => i.period === period)
+    .reduce((s, i) => s + Number(i.rent || 0), 0)
+    || state.contracts.filter((c) => c.status === 'active').reduce((s, c) => s + Number(c.rent || 0), 0);
+  const exp = saved || { tax: Math.round(rentCollected * 0.08), depreciation: Math.round(rentCollected * 0.05) };
   const fields = [['Thuế', 'tax'], ['Điện', 'electric'], ['Nước', 'water'], ['Wifi', 'wifi'], ['Phí VSMT', 'vsmt'], ['Khấu hao tài sản', 'depreciation']];
   openModal(`<h2>Nhập chi phí ${periodLabel(period)}</h2>
   <form id="expense-form"><div class="form-grid">
   ${fields.map(([label, name]) => field(label, name, exp[name] || 0, 'required', 'number')).join('')}
-  </div><div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
+  </div>
+  <p class="muted small">Thuế mặc định 8% và Khấu hao 5% tổng tiền phòng (${money(rentCollected)}), sửa tay được.</p>
+  <div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
+  ${saved ? '<button type="button" class="btn soft" id="expense-recalc">Tính lại theo % mặc định</button>' : ''}
   <button class="btn primary" type="submit">Lưu chi phí</button></div></form>`);
+  $('#expense-recalc')?.addEventListener('click', () => {
+    const f = $('#expense-form');
+    f.tax.value = formatMoneyInput(Math.round(rentCollected * 0.08));
+    f.depreciation.value = formatMoneyInput(Math.round(rentCollected * 0.05));
+  });
   $('#expense-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget));
@@ -1762,7 +1810,7 @@ function adminMembers() {
       ${[['active', 'Đang ở'], ['all', 'Tất cả'], ['managers', 'Quản lý'], ['ended', 'Hợp đồng đã thanh lý']].map(([v, l]) => `<option value="${v}" ${state.memberFilter === v ? 'selected' : ''}>${l}</option>`).join('')}
     </select>
     <span class="spacer"></span>
-    ${isOwner ? '<button class="btn primary" data-action="member-add">+ Thêm người ở</button>' : '<button class="btn soft" data-action="my-password">Đổi mật khẩu của tôi</button>'}
+    ${isOwner ? '<button class="btn soft" data-action="manager-add">+ Thêm quản lý</button><button class="btn primary" data-action="member-add">+ Thêm người ở</button>' : '<button class="btn soft" data-action="my-password">Đổi mật khẩu của tôi</button>'}
   </div>
   ${state.memberFilter === 'managers' ? (managers.length ? `<div class="table-wrap"><table><thead><tr><th>Họ tên</th><th>Tên đăng nhập</th><th>Trạng thái</th><th></th></tr></thead><tbody>
     ${managers.map((u) => `<tr><td><b>${esc(u.displayName || '')}</b><div class="muted small">${esc(u.phone || '')}</div></td><td>${esc(u.username || '')}</td>
@@ -1800,6 +1848,56 @@ async function loadVnAdmin() {
   vnAdminCache = await res.json();
   return vnAdminCache;
 }
+function ownerInfoForm() {
+  const o = state.ownerInfo || {};
+  openModal(`<h2>Nhập thông tin chủ nhà</h2>
+  <form id="owner-form"><div class="form-grid">
+    ${field('Họ và Tên', 'fullName', o.fullName || '', 'required')}
+    ${field('Địa chỉ thường trú', 'address', o.address || '')}
+    ${field('Số điện thoại', 'phone', o.phone || '', 'inputmode="tel"')}
+    ${field('CCCD', 'cccd', o.cccd || '', 'inputmode="numeric" maxlength="12"')}
+  </div><div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
+  <button class="btn primary" type="submit">Lưu thông tin chủ nhà</button></div></form>`);
+  $('#owner-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const d = Object.fromEntries(new FormData(event.currentTarget));
+    await applyWrites([{ collection: 'privateSettings', id: 'owner', data: {
+      fullName: d.fullName.trim(), address: d.address.trim(), phone: d.phone.trim(), cccd: d.cccd.trim() } }]);
+    closeModal(); render(); toast('Đã lưu thông tin chủ nhà.');
+  });
+}
+function managerAddForm() {
+  openModal(`<h2>Thêm quản lý</h2>
+  <form id="manager-form"><div class="form-grid">
+    ${field('Họ và Tên', 'fullName', '', 'required')}
+    ${field('Số điện thoại', 'phone', '', 'required inputmode="tel"')}
+    ${field('Tên đăng nhập', 'username', '', 'required pattern="[A-Za-z0-9._-]+"')}
+    ${field('Mật khẩu', 'password', 'Ko12345@', 'required minlength="8" autocomplete="new-password"', 'password')}
+  </div><div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
+  <button class="btn primary" type="submit">Tạo tài khoản Quản lý</button></div></form>`);
+  const form = $('#manager-form');
+  const autoUser = () => {
+    const name = form.fullName.value.trim().split(/\s+/).pop() || '';
+    const digits = form.phone.value.replace(/\D/g, '');
+    if (name && digits.length >= 3 && !form.username.dataset.edited) {
+      form.username.value = stripAccents(name).replace(/[^A-Za-z0-9]/g, '') + digits.slice(-3);
+    }
+  };
+  form.fullName.addEventListener('input', autoUser);
+  form.phone.addEventListener('input', autoUser);
+  form.username.addEventListener('input', () => { form.username.dataset.edited = '1'; });
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const d = Object.fromEntries(new FormData(form));
+    const pwErr = strongPasswordError(d.password || '');
+    if (pwErr) return toast(pwErr, 'error');
+    try {
+      await callFunction('createTenantAccount', { username: d.username.trim(), password: d.password,
+        displayName: d.fullName.trim(), phone: d.phone.trim(), role: 'manager', roomId: null, contractId: null });
+      closeModal(); render(); toast('Đã tạo tài khoản Quản lý.');
+    } catch (e) { toast(e.message || 'Chưa tạo được tài khoản.', 'error'); }
+  });
+}
 async function memberAddForm() {
   const provinces = await loadVnAdmin().catch(() => []);
   const vacant = state.rooms.filter((r) => r.status === 'vacant');
@@ -1821,9 +1919,7 @@ async function memberAddForm() {
       <select class="input" name="ward" id="member-ward"><option value="">Xã / Phường</option></select>
     </div></div>
     ${field('Ngày vào ở', 'moveInDate', todayIso(), 'required', 'date')}
-    <div class="field"><label>Vai trò</label><select class="input" name="role" required>
-      <option value="">— Chọn vai trò —</option><option value="tenant">Người thuê</option><option value="manager">Quản lý</option>
-    </select></div>
+    <input type="hidden" name="role" value="tenant">
     ${field('Tên đăng nhập', 'username', '', 'required pattern="[A-Za-z0-9._-]+"')}
     ${field('Mật khẩu', 'password', 'Ko12345@', 'required minlength="8" autocomplete="new-password"', 'password')}
   </div>
@@ -1841,7 +1937,7 @@ async function memberAddForm() {
     const name = form.fullName.value.trim().split(/\s+/).pop() || '';
     const digits = form.phone.value.replace(/\D/g, '');
     if (name && digits.length >= 3 && !form.username.dataset.edited) {
-      form.username.value = stripAccents(name) + digits.slice(-3);
+      form.username.value = stripAccents(name).replace(/[^A-Za-z0-9]/g, '') + digits.slice(-3);
     }
   };
   form.fullName.addEventListener('input', autoUser);
@@ -1850,8 +1946,7 @@ async function memberAddForm() {
   const collect = () => {
     const d = Object.fromEntries(new FormData(form));
     if (!d.fullName?.trim() || !d.phone?.trim()) { toast('Vui lòng nhập Họ và Tên và Số điện thoại.', 'error'); return null; }
-    if (!d.role) { toast('Vui lòng chọn Vai trò.', 'error'); return null; }
-    if (d.role === 'tenant' && !d.roomId) { toast('Người thuê bắt buộc chọn Phòng.', 'error'); return null; }
+    if (!d.roomId) { toast('Người thuê bắt buộc chọn Phòng.', 'error'); return null; }
     const pwErr = strongPasswordError(d.password || '');
     if (pwErr) { toast(pwErr, 'error'); return null; }
     d.address = [d.street, d.ward, d.province].filter(Boolean).join(', ');
@@ -1864,7 +1959,6 @@ async function memberAddForm() {
   });
   $('#member-sign').addEventListener('click', () => {
     const d = collect(); if (!d) return;
-    if (d.role === 'manager') return toast('Quản lý không ký hợp đồng thuê phòng. Bấm Lưu để cấp tài khoản.', 'error');
     contractSignPreview(d);
   });
 }
@@ -1877,15 +1971,18 @@ async function saveMember(d, contractData) {
     await applyWrites([
       { collection: 'contracts', id: contractId, data: { ...contractData, roomId: d.roomId,
         representativeName: d.fullName.trim(), representativePhone: d.phone.trim(),
+        representativeCccd: (d.cccd || '').trim(), representativeAddress: d.address || '',
+        ownerName: state.ownerInfo?.fullName || '', ownerAddress: state.ownerInfo?.address || '',
+        ownerPhone: state.ownerInfo?.phone || '', ownerCccd: state.ownerInfo?.cccd || '',
         status: 'active', createdAt: now, createdBy: state.profile.id, updatedBy: state.profile.id } },
       { collection: 'occupants', id: occupantId, data: { roomId: d.roomId, contractId, fullName: d.fullName.trim(),
-        phone: d.phone.trim(), cccdMasked: maskCccd(d.cccd), address: d.address || '',
+        phone: d.phone.trim(), cccdMasked: maskCccd(d.cccd), cccdFull: (d.cccd || '').trim(), address: d.address || '',
         moveInDate: d.moveInDate, moveOutDate: null, isRepresentative: true, status: 'active', createdAt: now } },
       { collection: 'rooms', id: d.roomId, data: { status: 'occupied', currentContractId: contractId, updatedBy: state.profile.id } },
     ]);
   } else if (d.role === 'tenant' && d.roomId) {
     await applyWrites([{ collection: 'occupants', id: uid(), data: { roomId: d.roomId, contractId: activeContractForRoom(d.roomId)?.id || null,
-      fullName: d.fullName.trim(), phone: d.phone.trim(), cccdMasked: maskCccd(d.cccd), address: d.address || '',
+      fullName: d.fullName.trim(), phone: d.phone.trim(), cccdMasked: maskCccd(d.cccd), cccdFull: (d.cccd || '').trim(), address: d.address || '',
       moveInDate: d.moveInDate, moveOutDate: null, isRepresentative: false, status: 'active', createdAt: now } }]);
   }
   await callFunction('createTenantAccount', { username: d.username.trim(), password: d.password,
@@ -1944,8 +2041,8 @@ async function contractSignPreview(d) {
   const room = roomById(d.roomId);
   const s = state.settings;
   const start = d.moveInDate || todayIso();
-  const values = { TEN_CHU_TRO: s.ownerName || '', DIA_CHI_CHU_TRO: s.ownerAddress || s.address || '',
-    SDT_CHU_TRO: s.ownerPhone || s.phone || '', TEN_NGUOI_THUE: d.fullName, SDT_NGUOI_THUE: d.phone,
+  const values = { TEN_CHU_TRO: state.ownerInfo?.fullName || '', DIA_CHI_CHU_TRO: state.ownerInfo?.address || s.address || '',
+    SDT_CHU_TRO: state.ownerInfo?.phone || s.phone || '', CCCD_CHU_TRO: state.ownerInfo?.cccd || '', TEN_NGUOI_THUE: d.fullName, SDT_NGUOI_THUE: d.phone,
     CCCD_NGUOI_THUE: d.cccd || '', DIA_CHI_NGUOI_THUE: d.address || '', SO_PHONG: room?.code || '',
     GIA_PHONG: money(room?.baseRent || 0), TIEN_COC: money(room?.baseRent || 0),
     NGAY_BAT_DAU: dateText(start), NGAY_KET_THUC: dateText(addYearsIso(start, 1)) };
