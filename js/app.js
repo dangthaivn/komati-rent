@@ -1835,7 +1835,8 @@ function adminMembers() {
       <td class="member-actions">
       ${contract ? `<button class="btn soft" data-action="contract-view" data-id="${contract.id}">Hợp đồng</button>` : ''}
       ${isOwner && acc ? `<button class="btn ghost" data-action="account-reset" data-id="${acc.id}">Đặt lại MK</button>
-      <button class="btn ${acc.status === 'locked' ? 'soft' : 'warn'}" data-action="account-toggle" data-id="${acc.id}">${acc.status === 'locked' ? 'Mở khóa' : 'Khóa'}</button>` : ''}
+      <button class="btn ${acc.status === 'locked' ? 'soft' : 'warn'}" data-action="account-toggle" data-id="${acc.id}">${acc.status === 'locked' ? 'Mở khóa' : 'Khóa'}</button>
+      <button class="btn danger" data-action="account-delete" data-id="${acc.id}">Xóa TK</button>` : ''}
       <button class="btn ghost" data-action="occupant-edit" data-id="${o.id}">Sửa</button>
       ${o.status === 'active' ? `<button class="btn danger" data-action="occupant-moveout" data-id="${o.id}">Chuyển đi</button>` : ''}
       </td></tr>`; }).join('')}
