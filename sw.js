@@ -1,4 +1,4 @@
-const CACHE = 'komati-rent-v9';
+const CACHE = 'komati-rent-v10';
 const ASSETS = ['./', './index.html', './css/app.css', './js/app.js', './js/logic.js', './js/firebase-config.js', './manifest.webmanifest', './icons/icon-192.png'];
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
@@ -14,3 +14,5 @@ self.addEventListener('fetch', (event) => {
     return response;
   }).catch(() => caches.match(event.request)));
 });
+
+self.addEventListener('message', (e) => { if (e.data?.type === 'SKIP_WAITING') self.skipWaiting(); });

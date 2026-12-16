@@ -124,3 +124,16 @@ th,td{padding:12px 13px;border-bottom:1px solid var(--line);text-align:left;vert
 @page k80{size:80mm auto;margin:0}
 @page a4{size:A4;margin:10mm}
 @media print{.print-k80{width:72mm}}
+.pw-wrap{position:relative}
+.pw-input{padding-right:44px!important;width:100%}
+.eye-btn{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:34px;height:34px;display:grid;place-items:center;background:none;border:0;color:#64748b;cursor:pointer;border-radius:8px}
+.eye-btn svg{width:20px;height:20px}
+.eye-btn.on{color:#0052d1}
+.login-version{display:flex;justify-content:space-between;align-items:center;margin-top:14px;color:#64748b;font-size:13px}
+.nav button{display:flex;align-items:center;gap:12px;text-align:left}
+.nav-icon{width:22px;height:22px;flex:0 0 22px;display:grid;place-items:center}
+.nav-icon svg{width:21px;height:21px}
+.nav-label{flex:1}
+.mobile-nav .nav-icon{width:20px;height:20px;flex-basis:20px}
+.k80-preview{background:#fff;border:1px solid #e2e8f0;border-radius:6px;box-shadow:0 8px 24px rgba(15,23,42,.12);padding:14px 6px;margin:12px auto;width:fit-content;max-width:100%}
+.k80-preview .print-k80{width:72mm;max-width:78vw}

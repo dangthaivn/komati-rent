@@ -21,6 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
+const APP_VERSION = 'v10';
 
 const state = {
   fb: null,
@@ -161,10 +162,26 @@ function closeModal() { modalRoot.innerHTML = ''; }
 const MONEY_FIELDS = new Set(['defaultElectricPrice','defaultWaterPrice','defaultServiceFee','garbageFee','wifiFee',
   'amount','otherFee','repairCost','baseRent','deposit','rent','electricPrice','waterPrice','monthlyServiceFee',
   'cleaningFee','deductions','otherCharges']);
+const EYE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+const eyeBtn = () => `<button type="button" class="eye-btn" data-eye aria-label="Hiện mật khẩu">${EYE_SVG}</button>`;
+document.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-eye]');
+  if (!btn) return;
+  const input = btn.parentElement.querySelector('input');
+  if (!input) return;
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  btn.setAttribute('aria-label', show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
+  btn.classList.toggle('on', show);
+  input.focus();
+});
 function field(label, name, value = '', attrs = '', type = 'text') {
   if (MONEY_FIELDS.has(name)) {
     const cleanAttrs = attrs.replace(/min="[^"]*"/g, '').trim();
     return `<div class="field"><label>${esc(label)}</label><input class="input money-input" name="${name}" type="text" inputmode="numeric" autocomplete="off" value="${esc(formatMoneyInput(value))}" ${cleanAttrs}></div>`;
+  }
+  if (type === 'password') {
+    return `<div class="field"><label>${esc(label)}</label><div class="pw-wrap"><input class="input pw-input" name="${name}" type="password" value="${esc(value)}" ${attrs}>${eyeBtn()}</div></div>`;
   }
   return `<div class="field"><label>${esc(label)}</label><input class="input" name="${name}" type="${type}" value="${esc(value)}" ${attrs}></div>`;
 }
@@ -189,14 +206,16 @@ function renderLogin() {
   <main class="login-wrap"><section class="login-card">
     <img class="brand-logo" src="icons/icon-192.png" alt="KOMATI Rent">
     <h1>KOMATI Rent</h1>
-    <p class="muted">Đăng nhập bằng tài khoản do chủ trọ cấp. Hệ thống không mở đăng ký tự do.</p>
     <form id="login-form">
       ${field('Tên đăng nhập hoặc số điện thoại', 'username', '', 'required autocomplete="username" placeholder="Ví dụ: tenant1"')}
       ${field('Mật khẩu', 'password', '', 'required autocomplete="current-password"', 'password')}
+      <label class="check-row"><input type="checkbox" name="remember" checked> Ghi nhớ đăng nhập</label>
       <button class="btn primary block" type="submit">Đăng nhập</button>
     </form>
+    <div class="login-version"><span>Phiên bản ${APP_VERSION}</span><button type="button" class="btn ghost small" id="check-update">Kiểm tra phiên bản mới</button></div>
   </section></main>`;
   $('#login-form').addEventListener('submit', onLogin);
+  $('#check-update').addEventListener('click', checkForUpdate);
 }
 
 async function onLogin(event) {
@@ -207,6 +226,8 @@ async function onLogin(event) {
   const button = event.currentTarget.querySelector('button');
   button.disabled = true; button.textContent = 'Đang đăng nhập…';
   try {
+    await state.fb.setPersistence(state.fb.auth,
+      form.get('remember') ? state.fb.browserLocalPersistence : state.fb.browserSessionPersistence);
     await state.fb.signInWithEmailAndPassword(state.fb.auth, usernameToEmail(username), password);
   } catch (error) {
     toast(friendlyAuthError(error), 'error');
@@ -214,6 +235,27 @@ async function onLogin(event) {
   }
 }
 
+async function checkForUpdate() {
+  const btn = $('#check-update');
+  if (!('serviceWorker' in navigator)) return toast('Trình duyệt không hỗ trợ kiểm tra phiên bản.', 'error');
+  btn.disabled = true; btn.textContent = 'Đang kiểm tra…';
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) { toast(`Đã là phiên bản mới nhất (${APP_VERSION}).`); return; }
+    await reg.update();
+    const worker = reg.waiting || reg.installing;
+    if (!worker) { toast(`Đã là phiên bản mới nhất (${APP_VERSION}).`); return; }
+    toast('Có phiên bản mới, đang cập nhật…');
+    const keys = await caches.keys();
+    await Promise.all(keys.map((k) => caches.delete(k)));
+    worker.postMessage({ type: 'SKIP_WAITING' });
+    setTimeout(() => location.reload(), 600);
+  } catch (error) {
+    toast('Không kiểm tra được phiên bản mới. Vui lòng thử lại.', 'error');
+  } finally {
+    if (document.contains(btn)) { btn.disabled = false; btn.textContent = 'Kiểm tra phiên bản mới'; }
+  }
+}
 function friendlyAuthError(error) {
   const code = error?.code || '';
   if (code.includes('invalid-credential') || code.includes('wrong-password') || code.includes('user-not-found')) return 'Sai tên đăng nhập hoặc mật khẩu (mật khẩu cũ không đúng).';
@@ -274,19 +316,35 @@ async function changePassword(event, firstTime = false) {
   }
 }
 
+
+const NAV_ICONS = {
+  dashboard: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+  rooms: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1Z"/>',
+  invoices: '<path d="M5 3h14v18l-2.3-1.5L14.4 21l-2.4-1.5L9.6 21l-2.3-1.5L5 21Z"/><path d="M8.5 8h7M8.5 12h7"/>',
+  maintenance: '<path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3Z"/>',
+  contracts: '<path d="M6 2h9l5 5v15H6Z"/><path d="M14 2v6h6M9 13h6M9 17h6"/>',
+  occupants: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 5.6M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/>',
+  accounts: '<circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 9.3-9.3M17 5l3 3M14 8l2.5 2.5"/>',
+  settings: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>',
+  home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1Z"/>',
+  contract: '<path d="M6 2h9l5 5v15H6Z"/><path d="M14 2v6h6M9 13h6M9 17h6"/>',
+  account: '<circle cx="12" cy="8" r="3.8"/><path d="M4.5 20.5c1-3.8 4-5.7 7.5-5.7s6.5 1.9 7.5 5.7"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>',
+};
+const navIcon = (view) => `<span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICONS[view] || ''}</svg></span>`;
 const ADMIN_NAV = [
-  ['dashboard', '▦', 'Tổng quan'], ['rooms', '⌂', 'Phòng'], ['invoices', '🧾', 'Hóa đơn'],
-  ['maintenance', '🛠', 'Báo hỏng'], ['contracts', '▤', 'Hợp đồng'],
-  ['occupants', '👥', 'Người ở'], ['accounts', '🔑', 'Tài khoản'], ['settings', '⚙', 'Cài đặt'],
+  ['dashboard', 'Tổng quan'], ['rooms', 'Phòng'], ['invoices', 'Hóa đơn'],
+  ['maintenance', 'Báo hỏng'], ['contracts', 'Hợp đồng'],
+  ['occupants', 'Người ở'], ['accounts', 'Tài khoản'], ['settings', 'Cài đặt'],
 ];
 const TENANT_NAV = [
-  ['home', '⌂', 'Phòng của tôi'], ['contract', '▤', 'Hợp đồng'], ['invoices', '🧾', 'Hóa đơn'],
-  ['maintenance', '🛠', 'Báo hỏng'], ['account', '👤', 'Tài khoản'],
+  ['home', 'Phòng của tôi'], ['contract', 'Hợp đồng'], ['invoices', 'Hóa đơn'],
+  ['maintenance', 'Báo hỏng'], ['account', 'Tài khoản'],
 ];
 
 function shell(nav, title, subtitle, content) {
-  const navHtml = nav.map(([view, icon, label]) =>
-    `<button class="${state.view === view ? 'active' : ''}" data-action="nav" data-view="${view}"><span>${icon}</span>${label}</button>`).join('');
+  const navHtml = nav.map(([view, label]) =>
+    `<button class="${state.view === view ? 'active' : ''}" data-action="nav" data-view="${view}">${navIcon(view)}<span class="nav-label">${label}</span></button>`).join('');
   appEl.innerHTML = `
   <div class="shell">
     <aside class="sidebar">
@@ -303,8 +361,9 @@ function shell(nav, title, subtitle, content) {
       ${content}
     </main>
   </div>
-  <nav class="mobile-nav">${navHtml}<button data-action="logout"><span>⎋</span>Thoát</button></nav>`;
+  <nav class="mobile-nav">${navHtml}<button data-action="logout">${navIcon('logout')}<span class="nav-label">Thoát</span></button></nav>`;
   $('#admin-password-btn')?.addEventListener('click', onAdminPasswordClick);
+  $('#preview-k80')?.addEventListener('click', previewK80);
 }
 
 function renderAdmin() {
@@ -480,6 +539,7 @@ function adminSettings() {
       ${field('Lời cảm ơn / ghi chú cuối phiếu', 'printFooter', s.printFooter || 'Cảm ơn quý khách!')}
       ${selectField('Cỡ chữ in', 'printFontSize', [['small','Nhỏ'],['medium','Vừa'],['large','Lớn']], s.printFontSize || 'medium')}
       <label class="check-row"><input type="checkbox" name="printQr" ${s.printQr === false ? '' : 'checked'}> In mã VietQR trên phiếu</label>
+      <button type="button" class="btn" id="preview-k80">Xem mẫu hóa đơn</button>
     </div></article>
   </div>
     <button class="btn primary" type="submit">Lưu cài đặt</button>
@@ -489,9 +549,9 @@ function adminSettings() {
     <article class="card"><h2>Đổi mật khẩu Admin</h2>
       <p class="muted">Nhập mật khẩu cũ để xác thực lại, rồi nhập mật khẩu mới (ít nhất 6 ký tự).</p>
       <div class="form-grid one">
-        <div class="field"><label>Mật khẩu cũ</label><input class="input" id="admin-current-password" type="password" autocomplete="current-password"></div>
-        <div class="field"><label>Mật khẩu mới</label><input class="input" id="admin-new-password" type="password" autocomplete="new-password"></div>
-        <div class="field"><label>Nhập lại mật khẩu mới</label><input class="input" id="admin-confirm-password" type="password" autocomplete="new-password"></div>
+        <div class="field"><label>Mật khẩu cũ</label><div class="pw-wrap"><input class="input pw-input" id="admin-current-password" type="password" autocomplete="current-password">${eyeBtn()}</div></div>
+        <div class="field"><label>Mật khẩu mới</label><div class="pw-wrap"><input class="input pw-input" id="admin-new-password" type="password" autocomplete="new-password">${eyeBtn()}</div></div>
+        <div class="field"><label>Nhập lại mật khẩu mới</label><div class="pw-wrap"><input class="input pw-input" id="admin-confirm-password" type="password" autocomplete="new-password">${eyeBtn()}</div></div>
       </div>
       <button class="btn primary" type="button" id="admin-password-btn">Đổi mật khẩu Admin</button>
       <div id="admin-password-status" class="password-status" role="status" aria-live="polite"></div>
@@ -607,7 +667,7 @@ function previousReadings(contract, period) {
 }
 function qrHtml(invoice, amount) {
   const room = roomById(invoice.roomId);
-  const info = `${room?.code || ''} ${periodLabel(invoice.period)}`.trim();
+  const info = `${roomCode || ''} ${periodLabel(invoice.period)}`.trim();
   const url = vietQrUrl(state.settings, amount, info);
   if (!url) return '<p class="muted small">Chưa cấu hình ngân hàng VietQR trong Cài đặt.</p>';
   return `<div class="qr-box"><img alt="Mã VietQR" src="${esc(url)}">
@@ -798,20 +858,16 @@ function printHtml(title, body) {
     <div class="print-sign"><span>Người nộp<br><br><br>___________</span><span>Người thu<br><br><br>___________</span></div></div>`;
   window.print();
 }
-function printInvoice(invoice) {
-  const s = state.settings;
-  const room = roomById(invoice.roomId);
+function k80ReceiptHtml(invoice, s, roomCode) {
   const line = (label, value) => `<div class="k80-row"><span>${esc(label)}</span><b>${esc(value)}</b></div>`;
   const fee = (label, value) => Number(value || 0) > 0 ? line(label, money(value)) : '';
-  const qrUrl = s.printQr === false ? '' : vietQrUrl(s, invoiceDebt(invoice), `${room?.code || ''} ${periodLabel(invoice.period)}`);
-  let root = $('#print-root');
-  if (!root) { root = document.createElement('div'); root.id = 'print-root'; document.body.append(root); }
-  root.innerHTML = `<div class="print-k80 font-${esc(s.printFontSize || 'medium')}">
+  const qrUrl = s.printQr === false ? '' : vietQrUrl(s, invoiceDebt(invoice), `${roomCode || ''} ${periodLabel(invoice.period)}`);
+  return `<div class="print-k80 font-${esc(s.printFontSize || 'medium')}">
     <div class="k80-center k80-house">${esc(s.houseName || 'KOMATI Rent')}</div>
     ${s.phone ? `<div class="k80-center">SĐT: ${esc(s.phone)}</div>` : ''}
     <div class="k80-center k80-title">${esc(s.printTitle || 'PHIẾU THU TIỀN PHÒNG')}</div>
     <div class="k80-sep"></div>
-    ${line('Phòng', room?.code || '')}
+    ${line('Phòng', roomCode || '')}
     ${line('Tháng', periodLabel(invoice.period).replace('tháng ', ''))}
     ${invoice.representativeName ? line('Người thuê', invoice.representativeName) : ''}
     <div class="k80-sep"></div>
@@ -827,7 +883,36 @@ function printInvoice(invoice) {
     ${qrUrl && invoiceDebt(invoice) > 0 ? `<div class="k80-center"><img class="k80-qr" src="${esc(qrUrl)}" alt="VietQR"><div>${esc(s.bankName || '')} · ${esc(s.bankAccount || '')}</div></div>` : ''}
     ${s.printFooter ? `<div class="k80-center k80-footer">${esc(s.printFooter)}</div>` : ''}
   </div>`;
+}
+function printInvoice(invoice) {
+  let root = $('#print-root');
+  if (!root) { root = document.createElement('div'); root.id = 'print-root'; document.body.append(root); }
+  root.innerHTML = k80ReceiptHtml(invoice, state.settings, roomById(invoice.roomId)?.code || '');
   window.print();
+}
+function previewK80() {
+  const form = $('#settings-form');
+  const get = (name) => form?.querySelector(`[name="${name}"]`);
+  const s = { ...state.settings,
+    printTitle: get('printTitle')?.value || 'PHIẾU THU TIỀN PHÒNG',
+    printFooter: get('printFooter')?.value || '',
+    printFontSize: get('printFontSize')?.value || 'medium',
+    printQr: Boolean(get('printQr')?.checked),
+    bankName: get('bankName')?.value || state.settings.bankName || '',
+    bankAccount: (get('bankAccount')?.value || state.settings.bankAccount || '').replace(/\s/g, ''),
+    accountHolder: get('accountHolder')?.value || state.settings.accountHolder || '',
+    houseName: get('houseName')?.value || state.settings.houseName || 'KOMATI Rent',
+    phone: get('phone')?.value || state.settings.phone || '',
+  };
+  s.bankBin = bankBinFor(s.bankName);
+  const sample = { period: currentPeriod(), representativeName: 'Nguyễn Văn Mẫu', rent: 2500000,
+    electricOld: 1200, electricNew: 1300, electricAmount: 350000,
+    waterOld: 80, waterNew: 90, waterAmount: 150000,
+    garbageFee: 10000, wifiFee: 20000, serviceFee: 0, otherFee: 0,
+    total: 3030000, paidAmount: 0 };
+  openModal(`<h2>Mẫu phiếu thu K80</h2><p class="muted small">Dữ liệu mẫu — tùy chọn đang chỉnh được áp dụng ngay, chưa cần lưu.</p>
+    <div class="k80-preview">${k80ReceiptHtml(sample, s, 'P101')}</div>
+    <div class="modal-actions"><button type="button" class="btn" data-action="close-modal">Đóng</button></div>`);
 }
 function reportRows() {
   return state.invoices.filter((i) => i.period === state.period).map((i) => ({
@@ -1277,7 +1362,7 @@ function accountForm() {
     ${field('Họ tên người thuê', 'displayName', '', 'required')}
     ${field('Tên đăng nhập', 'username', '', 'required pattern="[a-zA-Z0-9._-]+" placeholder="Ví dụ: 0901000001"')}
     ${field('Số điện thoại', 'phone', '', 'inputmode="tel"')}
-    ${field('Mật khẩu tạm', 'password', '', 'required minlength="6"', 'text')}
+    ${field('Mật khẩu tạm', 'password', '', 'required minlength="6" autocomplete="new-password"', 'password')}
   </div><div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
   <button class="btn primary" type="submit">Cấp tài khoản</button></div></form>`);
   $('#account-form').addEventListener('submit', async (event) => {
@@ -1389,7 +1474,7 @@ document.addEventListener('click', async (event) => {
     if (action === 'account-reset') {
       const user = state.users.find((item) => item.id === id);
       openModal(`<h2>Đặt lại mật khẩu</h2><p class="muted">Đặt mật khẩu tạm mới cho <b>${esc(user.displayName || user.username)}</b>. Người thuê sẽ phải đổi lại ở lần đăng nhập tiếp theo.</p>
-      <form id="reset-form">${field('Mật khẩu tạm mới', 'password', '', 'required minlength="6"')}
+      <form id="reset-form">${field('Mật khẩu tạm mới', 'password', '', 'required minlength="6" autocomplete="new-password"', 'password')}
       <div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
       <button class="btn primary" type="submit">Đặt lại mật khẩu</button></div></form>`);
       $('#reset-form').addEventListener('submit', async (submitEvent) => {
