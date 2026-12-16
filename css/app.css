@@ -137,3 +137,14 @@ th,td{padding:12px 13px;border-bottom:1px solid var(--line);text-align:left;vert
 .mobile-nav .nav-icon{width:20px;height:20px;flex-basis:20px}
 .k80-preview{background:#fff;border:1px solid #e2e8f0;border-radius:6px;box-shadow:0 8px 24px rgba(15,23,42,.12);padding:14px 6px;margin:12px auto;width:fit-content;max-width:100%}
 .k80-preview .print-k80{width:72mm;max-width:78vw}
+.pw-guide{background:#f1f5f9;border-radius:10px;padding:10px 14px;margin:10px 0;font-size:13px}
+.pw-guide ul{margin:4px 0 0;padding-left:18px}
+.password-actions{display:flex;gap:28px;flex-wrap:wrap;margin-top:12px}
+.room-short{display:none}
+.room-meta{display:flex;flex-direction:column;gap:3px}
+.room-line{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.room-people{display:grid;grid-template-columns:auto 1fr;gap:6px}
+.room-names{display:flex;flex-direction:column}
+.room-actions{display:flex;flex-wrap:nowrap;gap:6px}
+.room-actions .btn{white-space:nowrap;padding:7px 10px;font-size:13px;flex:1}
+@media(max-width:640px){.room-full{display:none}.room-short{display:inline}.room-actions .btn{padding:7px 6px;font-size:12.5px}}

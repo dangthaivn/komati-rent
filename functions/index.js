@@ -28,7 +28,7 @@ async function requireAdmin(request) {
   const snap = await db.collection('users').doc(request.auth.uid).get();
   const profile = snap.data();
   if (!snap.exists || profile.role !== 'admin' || profile.status !== 'active') {
-    throw new HttpsError('permission-denied', 'Chỉ Admin chủ trọ mới được thực hiện thao tác này.');
+    throw new HttpsError('permission-denied', 'Chỉ Chủ trọ mới được thực hiện thao tác này.');
   }
   return profile;
 }
@@ -43,8 +43,12 @@ function usernameToEmail(username) {
 }
 
 function requirePassword(password) {
-  if (typeof password !== 'string' || password.length < 6) {
-    throw new HttpsError('invalid-argument', 'Mật khẩu tạm phải có ít nhất 6 ký tự.');
+  const pw = typeof password === 'string' ? password : '';
+  const ok = pw.length >= 8 && /[A-Z]/.test(pw) && /[a-z]/.test(pw) && /[0-9]/.test(pw)
+    && /[!@#$%^&*]/.test(pw) && !/[^A-Za-z0-9!@#$%^&*]/.test(pw);
+  if (!ok) {
+    throw new HttpsError('invalid-argument',
+      'Mật khẩu phải có ít nhất 8 ký tự, gồm chữ hoa, chữ thường, chữ số, ký tự đặc biệt (!@#$%^&*), không khoảng trắng/dấu tiếng Việt.');
   }
 }
 
@@ -52,7 +56,7 @@ async function actorInfo(uid) {
   if (!uid || uid === 'server') return { actorName: 'Hệ thống', actorRole: 'system' };
   const snap = await db.collection('users').doc(uid).get().catch(() => null);
   const d = snap?.data() || {};
-  const roleLabel = d.role === 'admin' ? 'Admin' : d.role === 'manager' ? 'Quản lý' : d.role === 'tenant' ? 'Người thuê' : '';
+  const roleLabel = d.role === 'admin' ? 'Chủ trọ' : d.role === 'manager' ? 'Quản lý' : d.role === 'tenant' ? 'Người thuê' : '';
   return { actorName: `${roleLabel} ${d.displayName || d.username || ''}`.trim() || 'Không rõ', actorRole: d.role || 'unknown' };
 }
 async function writeAudit(actorUid, action, targetId, summary) {
@@ -293,4 +297,23 @@ exports.auditPasswordChanged = onDocumentUpdated({ document: 'users/{id}', ...FU
     summary: `${actor.actorName}${code ? ` (${code})` : ''} đã đổi mật khẩu`,
     createdAt: FieldValue.serverTimestamp(),
   });
+});
+
+/* ---------- Xóa toàn bộ dữ liệu vận hành (giữ Chủ trọ + Cài đặt) ---------- */
+exports.wipeAllData = onCall(FUNCTION_OPTIONS, async (request) => {
+  await requireAdmin(request);
+  const { getStorage } = require('firebase-admin/storage');
+  let documents = 0; let rooms = 0; let accounts = 0;
+  for (const collection of ['invoices', 'payments', 'maintenanceTickets', 'occupants', 'contracts', 'rooms', 'auditLogs']) {
+    const snap = await db.collection(collection).get();
+    for (const doc of snap.docs) { await doc.ref.delete(); documents += 1; if (collection === 'rooms') rooms += 1; }
+  }
+  const usersSnap = await db.collection('users').get();
+  for (const doc of usersSnap.docs) {
+    if (doc.data().role === 'admin' || doc.id === request.auth.uid) continue;
+    await auth.deleteUser(doc.id).catch(() => {});
+    await doc.ref.delete(); accounts += 1;
+  }
+  try { await getStorage().bucket().deleteFiles({ prefix: 'maintenance/' }); } catch (e) { /* không có ảnh */ }
+  return { rooms, accounts, documents };
 });

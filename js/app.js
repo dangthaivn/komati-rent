@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v13';
+const APP_VERSION = 'v14';
 
 const state = {
   fb: null,
@@ -69,7 +69,7 @@ async function initFirebase() {
     if (!user) { state.profile = null; state.loading = false; render(); return; }
     try {
       const snap = await state.fb.getDoc(state.fb.doc(state.fb.db, 'users', user.uid));
-      if (!snap.exists()) throw new Error('Tài khoản chưa được Admin cấp hồ sơ trong hệ thống.');
+      if (!snap.exists()) throw new Error('Tài khoản chưa được Chủ trọ cấp hồ sơ trong hệ thống.');
       const profile = { id: snap.id, ...snap.data() };
       if (profile.status === 'locked') {
         await state.fb.signOut(state.fb.auth);
@@ -256,6 +256,20 @@ async function checkForUpdate() {
     if (document.contains(btn)) { btn.disabled = false; btn.textContent = 'Kiểm tra phiên bản mới'; }
   }
 }
+const PASSWORD_GUIDE = `<div class="pw-guide"><b>Mật khẩu mạnh gồm:</b><ul>
+  <li>Ít nhất 8 ký tự</li><li>Chữ in hoa (A–Z) và chữ thường (a–z)</li>
+  <li>Ít nhất 1 chữ số (0–9) và 1 ký tự đặc biệt (!@#$%^&*)</li>
+  <li>Không khoảng trắng, không dấu tiếng Việt</li></ul></div>`;
+function strongPasswordError(pw) {
+  if (pw.length < 8) return 'Mật khẩu phải có ít nhất 8 ký tự.';
+  if (!/[A-Z]/.test(pw)) return 'Mật khẩu thiếu chữ in hoa (A–Z).';
+  if (!/[a-z]/.test(pw)) return 'Mật khẩu thiếu chữ thường (a–z).';
+  if (!/[0-9]/.test(pw)) return 'Mật khẩu thiếu chữ số (0–9).';
+  if (!/[!@#$%^&*]/.test(pw)) return 'Mật khẩu thiếu ký tự đặc biệt (!@#$%^&*).';
+  if (/\s/.test(pw)) return 'Mật khẩu không được chứa khoảng trắng.';
+  if (/[^A-Za-z0-9!@#$%^&*]/.test(pw)) return 'Mật khẩu không được chứa dấu tiếng Việt hoặc ký tự ngoài !@#$%^&*.';
+  return '';
+}
 function friendlyAuthError(error) {
   const code = error?.code || '';
   if (code.includes('invalid-credential') || code.includes('wrong-password') || code.includes('user-not-found')) return 'Sai tên đăng nhập hoặc mật khẩu (mật khẩu cũ không đúng).';
@@ -270,9 +284,9 @@ function renderForceChangePassword() {
     <div class="brand-mark">🔐</div>
     <h1>Đổi mật khẩu lần đầu</h1>
     <p class="muted">Xin chào <b>${esc(state.profile.displayName || state.profile.username || '')}</b>. Đây là mật khẩu tạm do chủ trọ cấp, vui lòng đổi thành mật khẩu riêng trước khi vào app.</p>
-    <form id="change-password-form">
-      ${field('Mật khẩu mới', 'password', '', 'required minlength="6" autocomplete="new-password"', 'password')}
-      ${field('Nhập lại mật khẩu mới', 'confirm', '', 'required minlength="6" autocomplete="new-password"', 'password')}
+    ${PASSWORD_GUIDE}<form id="change-password-form">
+      ${field('Mật khẩu mới', 'password', '', 'required minlength="8" autocomplete="new-password"', 'password')}
+      ${field('Nhập lại mật khẩu mới', 'confirm', '', 'required minlength="8" autocomplete="new-password"', 'password')}
       <button class="btn primary block" type="submit">Đổi mật khẩu và vào app</button>
     </form>
     <button class="btn ghost block" data-action="logout" style="margin-top:10px">Đăng xuất</button>
@@ -287,7 +301,7 @@ async function changePassword(event, firstTime = false) {
   const password = String(form.get('password') || '');
   const button = formEl.querySelector('button[type="submit"]');
   const oldText = button?.textContent;
-  if (password.length < 6) return toast('Mật khẩu mới phải có ít nhất 6 ký tự.', 'error');
+  const pwErr = strongPasswordError(password); if (pwErr) return toast(pwErr, 'error');
   if (password !== String(form.get('confirm') || '')) return toast('Hai mật khẩu mới chưa khớp.', 'error');
   if (formEl.querySelector('[name="currentPassword"]') && !String(form.get('currentPassword') || '')) {
     return toast('Vui lòng nhập mật khẩu cũ.', 'error');
@@ -353,7 +367,7 @@ function shell(nav, title, subtitle, content) {
   appEl.innerHTML = `
   <div class="shell">
     <aside class="sidebar">
-      <div class="logo"><img class="logo-img" src="icons/icon-192.png" alt=""><div><strong>KOMATI Rent</strong><span>${state.profile.role === 'admin' ? 'Chủ trọ / Admin' : state.profile.role === 'manager' ? 'Quản lý' : 'Người thuê'}</span></div></div>
+      <div class="logo"><img class="logo-img" src="icons/icon-192.png" alt=""><div><strong>KOMATI Rent</strong><span>${state.profile.role === 'admin' ? 'Chủ trọ' : state.profile.role === 'manager' ? 'Quản lý' : 'Người thuê'}</span></div></div>
       <nav class="nav">${navHtml}</nav>
       <div class="sidebar-foot">
         <div class="user-chip"><b>${esc(state.profile.displayName || state.profile.username || '')}</b><br>${esc(state.profile.username || state.profile.phone || '')}</div>
@@ -378,10 +392,10 @@ function renderAdmin() {
     rooms: ['Quản lý phòng', 'Thêm, sửa, lọc trạng thái và xem người đang ở', adminRooms],
     contracts: ['Hợp đồng', 'Ký mới, thanh lý và lịch sử hợp đồng', adminContracts],
     occupants: ['Người ở', 'Danh sách người đang ở và đã chuyển đi', adminOccupants],
-    accounts: ['Tài khoản', 'Admin cấp, khóa, đặt lại mật khẩu hoặc xóa tài khoản', adminAccounts],
+    accounts: ['Tài khoản', 'Chủ trọ cấp, khóa, đặt lại mật khẩu hoặc xóa tài khoản', adminAccounts],
     invoices: ['Hóa đơn & thu tiền', 'Chốt điện nước, VietQR, công nợ, in phiếu và xuất báo cáo', adminInvoices],
     maintenance: ['Báo hỏng', 'Tiếp nhận, sửa chữa và ghi chi phí', adminMaintenance],
-    settings: ['Cài đặt', 'Đơn giá, phí cố định, ngân hàng VietQR và bảo mật Admin', adminSettings],
+    settings: ['Cài đặt', 'Đơn giá, phí cố định, ngân hàng VietQR và bảo mật Chủ trọ', adminSettings],
     myaccount: ['Tài khoản của tôi', 'Đổi mật khẩu của chính bạn', myAccountView],
   };
   const isManager = state.profile.role === 'manager';
@@ -392,10 +406,10 @@ function renderAdmin() {
 
 function myAccountView() {
   return `<article class="card"><h2>Đổi mật khẩu</h2>
-  <form id="my-password-form"><div class="form-grid one">
+  ${PASSWORD_GUIDE}<form id="my-password-form"><div class="form-grid one">
     ${field('Mật khẩu cũ', 'currentPassword', '', 'required autocomplete="current-password"', 'password')}
-    ${field('Mật khẩu mới', 'password', '', 'required minlength="6" autocomplete="new-password"', 'password')}
-    ${field('Nhập lại mật khẩu mới', 'confirm', '', 'required minlength="6" autocomplete="new-password"', 'password')}
+    ${field('Mật khẩu mới', 'password', '', 'required minlength="8" autocomplete="new-password"', 'password')}
+    ${field('Nhập lại mật khẩu mới', 'confirm', '', 'required minlength="8" autocomplete="new-password"', 'password')}
   </div><button class="btn primary" type="submit">Đổi mật khẩu</button></form></article>`;
 }
 function adminDashboard() {
@@ -441,6 +455,11 @@ function adminDashboard() {
   </section>`;
 }
 
+function roomLabelHtml(code) {
+  const m = String(code || '').trim().match(/^P\.?\s*(.+)$/i);
+  if (!m) return esc(code || '');
+  return `<span class="room-full">Phòng ${esc(m[1])}</span><span class="room-short">P.${esc(m[1])}</span>`;
+}
 function adminRooms() {
   const keyword = state.search.trim().toLowerCase();
   const rooms = state.rooms.filter((room) =>
@@ -457,12 +476,13 @@ function adminRooms() {
     const contract = activeContractForRoom(room.id);
     const people = activeOccupants(room.id);
     return `<article class="card room-card ${esc(room.status)}">
-      <div class="section-head"><span class="room-code">${esc(room.code)}</span>${statusBadge(room.status)}</div>
+      <div class="section-head"><span class="room-code">${roomLabelHtml(room.code)}</span>${statusBadge(room.status)}</div>
       <div class="room-meta">
-        <span>Giá thuê: <b>${money(room.baseRent)}/tháng</b></span>
-        <span>Diện tích: ${esc(room.area || '—')} m² · Tầng ${esc(room.floor || '—')} · Tối đa ${esc(room.maxOccupants || '—')} người</span>
-        <span>${people.length ? `Đang ở: ${people.map((p) => esc(p.fullName)).join(', ')}` : 'Chưa có người ở'}</span>
-        ${contract ? `<span>Hợp đồng đến ${dateText(contract.endDate)}${daysUntil(contract.endDate) <= 30 && daysUntil(contract.endDate) >= 0 ? ` <span class="badge amber">còn ${daysUntil(contract.endDate)} ngày</span>` : ''}</span>` : ''}
+        <span class="room-line">Giá thuê: <b>${money(room.baseRent)}/tháng</b></span>
+        <span class="room-line">Tầng ${esc(room.floor || '—')} • Diện tích ${esc(room.area || '—')} m²</span>
+        <span class="room-line">Tối đa ${esc(room.maxOccupants || '—')} người • Đang ở ${people.length} người</span>
+        <span class="room-people"><span>Đang ở:</span><span class="room-names">${people.length ? people.map((p) => `<span>${esc(p.fullName)}</span>`).join('') : '<span>—</span>'}</span></span>
+        <span class="room-line">${contract ? `Hợp đồng đến ${dateText(contract.endDate)}${daysUntil(contract.endDate) <= 30 && daysUntil(contract.endDate) >= 0 ? ` <span class="badge amber">còn ${daysUntil(contract.endDate)} ngày</span>` : ''}` : 'Chưa có hợp đồng'}</span>
       </div>
       <div class="room-actions">
         <button class="btn soft" data-action="room-detail" data-id="${room.id}">Chi tiết</button>
@@ -527,15 +547,15 @@ function adminAccounts() {
 function activityText(l) {
   const s = String(l.summary || '');
   const legacyInvoice = s.match(/^Hóa đơn (\S+) kỳ (\d{4})-(\d{2}) tổng (\d+) đã thu (\d+)$/);
-  if (legacyInvoice) return `${l.actorName || 'Admin'} đã cập nhật hóa đơn tháng ${Number(legacyInvoice[3])}/${legacyInvoice[2]} — tổng ${money(Number(legacyInvoice[4]))}, đã thu ${money(Number(legacyInvoice[5]))}`;
+  if (legacyInvoice) return `${l.actorName || 'Chủ trọ'} đã cập nhật hóa đơn tháng ${Number(legacyInvoice[3])}/${legacyInvoice[2]} — tổng ${money(Number(legacyInvoice[4]))}, đã thu ${money(Number(legacyInvoice[5]))}`;
   const legacyContract = s.match(/^Hợp đồng \S+ phòng (\S+) trạng thái (\w+)$/);
-  if (legacyContract) return `${l.actorName || 'Admin'} đã ${legacyContract[2] === 'ended' ? 'thanh lý' : 'cập nhật'} hợp đồng`;
+  if (legacyContract) return `${l.actorName || 'Chủ trọ'} đã ${legacyContract[2] === 'ended' ? 'thanh lý' : 'cập nhật'} hợp đồng`;
   if (s && !/^(invoice|payment|contract|tenantAccount|cleanup)\./.test(s)) return s;
   const map = { 'invoice.create': 'đã tạo hóa đơn', 'invoice.update': 'đã cập nhật hóa đơn', 'invoice.delete': 'đã xóa hóa đơn',
     'payment.create': 'đã thu tiền', 'payment.update': 'đã sửa giao dịch thu', 'payment.delete': 'đã xóa giao dịch thu',
     'contract.create': 'đã ký hợp đồng', 'contract.update': 'đã cập nhật hợp đồng', 'contract.liquidate': 'đã thanh lý hợp đồng',
     'password.change': 'đã đổi mật khẩu' };
-  return `${l.actorName || 'Admin'} ${map[l.action] || 'đã thực hiện thao tác'}${l.summary ? ` — ${l.summary}` : ''}`;
+  return `${l.actorName || 'Chủ trọ'} ${map[l.action] || 'đã thực hiện thao tác'}${l.summary ? ` — ${l.summary}` : ''}`;
 }
 function activityTime(l) {
   const s = l.createdAt?.seconds;
@@ -580,19 +600,20 @@ function adminSettings() {
     ${vietQrUrl(s, 0, 'KOMATI RENT') ? `<div class="qr-box"><img alt="VietQR mẫu" src="${esc(vietQrUrl(s, 0, 'KOMATI RENT'))}"><span>${esc(s.bankName || '')} · ${esc(s.bankAccount || '')}<br>${esc(s.accountHolder || '')}</span></div>` : '<p class="muted small">Chọn ngân hàng + nhập số tài khoản để hóa đơn tự hiện mã VietQR đúng số tiền.</p>'}
   </article></form>
   <div class="settings-side">
-    <article class="card"><h2>Đổi mật khẩu Admin</h2>
-      <p class="muted">Nhập mật khẩu cũ để xác thực lại, rồi nhập mật khẩu mới (ít nhất 6 ký tự).</p>
+    <article class="card"><h2>Đổi mật khẩu</h2>
+      <p class="muted">Nhập mật khẩu cũ để xác thực lại, rồi nhập mật khẩu mới.</p>
+      ${PASSWORD_GUIDE}
       <div class="form-grid one">
         <div class="field"><label>Mật khẩu cũ</label><div class="pw-wrap"><input class="input pw-input" id="admin-current-password" type="password" autocomplete="current-password">${eyeBtn()}</div></div>
         <div class="field"><label>Mật khẩu mới</label><div class="pw-wrap"><input class="input pw-input" id="admin-new-password" type="password" autocomplete="new-password">${eyeBtn()}</div></div>
         <div class="field"><label>Nhập lại mật khẩu mới</label><div class="pw-wrap"><input class="input pw-input" id="admin-confirm-password" type="password" autocomplete="new-password">${eyeBtn()}</div></div>
       </div>
-      <button class="btn primary" type="button" id="admin-password-btn">Đổi mật khẩu Admin</button>
+      <div class="password-actions">
+        <button class="btn primary" type="button" id="admin-password-btn">Đổi mật khẩu</button>
+        <button class="btn danger" type="button" data-action="wipe-all">Xóa toàn bộ dữ liệu</button>
+      </div>
       <div id="admin-password-status" class="password-status" role="status" aria-live="polite"></div>
     </article>
-    <article class="card"><h2>Dọn dữ liệu mẫu</h2>
-      <p class="muted">Xóa sạch dữ liệu test P101, P102, P103, tenant1, tenant2 cùng hợp đồng/hóa đơn/thanh toán/báo hỏng liên quan để nhập dữ liệu thật. Không xóa tài khoản Admin, phòng/tài khoản khác.</p>
-      <button class="btn danger" data-action="cleanup-test">Xóa dữ liệu mẫu</button></article>
     <article class="card"><h2>Hoạt động gần đây</h2>
       ${state.auditLogs.length ? `<div class="list">${state.auditLogs.slice(0,15).map(l=>`<div class="list-item"><div>${esc(activityText(l))}<div class="muted small">${esc(activityTime(l))}</div></div></div>`).join('')}</div>` : '<div class="muted">Chưa có hoạt động.</div>'}
     </article>
@@ -609,7 +630,7 @@ async function onAdminPasswordClick() {
   const password = $('#admin-new-password')?.value || '';
   const confirm = $('#admin-confirm-password')?.value || '';
   if (!current) return show('Vui lòng nhập mật khẩu cũ.');
-  if (password.length < 6) return show('Mật khẩu mới phải có ít nhất 6 ký tự.');
+  const pwErr = strongPasswordError(password); if (pwErr) return show(pwErr);
   if (password !== confirm) return show('Hai mật khẩu mới chưa khớp.');
   if (!state.fb?.auth?.currentUser) return show('Phiên đăng nhập đã hết. Vui lòng đăng nhập lại rồi đổi mật khẩu.');
   btn.disabled = true; btn.textContent = 'Đang đổi mật khẩu…';
@@ -623,13 +644,13 @@ async function onAdminPasswordClick() {
       mustChangePassword: false, passwordChangedAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     }).catch(() => {});
     $('#admin-current-password').value = ''; $('#admin-new-password').value = ''; $('#admin-confirm-password').value = '';
-    show('Đã đổi mật khẩu Admin thành công.', true);
+    show('Đã đổi mật khẩu thành công.', true);
   } catch (error) {
     show(error?.code?.includes('requires-recent-login')
       ? 'Phiên đăng nhập đã cũ. Vui lòng đăng xuất, đăng nhập lại rồi đổi mật khẩu.'
       : friendlyAuthError(error));
   } finally {
-    btn.disabled = false; btn.textContent = 'Đổi mật khẩu Admin';
+    btn.disabled = false; btn.textContent = 'Đổi mật khẩu';
   }
 }
 
@@ -681,8 +702,8 @@ function renderTenant() {
     content = `<article class="card" style="max-width:620px"><h2>Đổi mật khẩu</h2>
       <form id="account-password-form">
       ${field('Mật khẩu cũ', 'currentPassword', '', 'required autocomplete="current-password"', 'password')}
-      ${field('Mật khẩu mới', 'password', '', 'required minlength="6" autocomplete="new-password"', 'password')}
-      ${field('Nhập lại mật khẩu mới', 'confirm', '', 'required minlength="6" autocomplete="new-password"', 'password')}
+      ${field('Mật khẩu mới', 'password', '', 'required minlength="8" autocomplete="new-password"', 'password')}
+      ${field('Nhập lại mật khẩu mới', 'confirm', '', 'required minlength="8" autocomplete="new-password"', 'password')}
       <button class="btn primary" type="submit">Đổi mật khẩu</button></form></article>`;
     shell(TENANT_NAV, 'Tài khoản', state.profile.displayName || '', content);
     $('#account-password-form')?.addEventListener('submit', (event) => changePassword(event));
@@ -1397,7 +1418,7 @@ function accountForm() {
     ${field('Họ tên', 'displayName', '', 'required')}
     ${field('Tên đăng nhập', 'username', '', 'required pattern="[a-zA-Z0-9._-]+" placeholder="Ví dụ: 0901000001"')}
     ${field('Số điện thoại', 'phone', '', 'inputmode="tel"')}
-    ${field('Mật khẩu tạm', 'password', '', 'required minlength="6" autocomplete="new-password"', 'password')}
+    ${field('Mật khẩu tạm', 'password', '', 'required minlength="8" autocomplete="new-password"', 'password')}
   </div><div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
   <button class="btn primary" type="submit">Cấp tài khoản</button></div></form>`);
   $('#account-form').addEventListener('submit', async (event) => {
@@ -1489,16 +1510,23 @@ document.addEventListener('click', async (event) => {
     if (action === 'export-pdf') exportPdf();
     if (action === 'ticket-add') ticketForm();
     if (action === 'ticket-update') ticketUpdateForm(state.maintenanceTickets.find((x) => x.id === id));
-    if (action === 'cleanup-test') {
-      openModal(`<h2>Xóa dữ liệu mẫu</h2><p class="muted">Thao tác này xóa P101, P102, P103, tenant1, tenant2 và dữ liệu liên quan. Gõ <b>XOA</b> để xác nhận.</p>
-      <form id="cleanup-form">${field('Nhập XOA để xác nhận', 'confirm', '', 'required')}
+    if (action === 'wipe-all') {
+      openModal(`<h2>Xóa toàn bộ dữ liệu</h2>
+      <p class="muted"><b>Cảnh báo:</b> xóa sạch Phòng, Người ở, Hợp đồng, Hóa đơn, Thanh toán, Báo hỏng, ảnh, Hoạt động gần đây và toàn bộ tài khoản Quản lý/Người thuê. <b>Giữ lại</b> tài khoản Chủ trọ và cấu hình Cài đặt. Không thể hoàn tác.</p>
+      <form id="wipe-form">${field('Nhập lại mật khẩu Chủ trọ để xác nhận', 'password', '', 'required autocomplete="current-password"', 'password')}
       <div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
-      <button class="btn danger" type="submit">Xóa dữ liệu mẫu</button></div></form>`);
-      $('#cleanup-form').addEventListener('submit', async (submitEvent) => {
+      <button class="btn danger" type="submit">Xóa toàn bộ dữ liệu</button></div></form>`);
+      $('#wipe-form').addEventListener('submit', async (submitEvent) => {
         submitEvent.preventDefault();
-        if (new FormData(submitEvent.currentTarget).get('confirm') !== 'XOA') return toast('Chưa nhập đúng XOA.', 'error');
-        const result = await callFunction('cleanupTestData', {});
-        closeModal(); render(); toast(`Đã xóa dữ liệu mẫu: ${result.rooms || 0} phòng, ${result.accounts || 0} tài khoản.`);
+        const pw = new FormData(submitEvent.currentTarget).get('password');
+        try {
+          const user = state.fb.auth.currentUser;
+          const credential = state.fb.EmailAuthProvider.credential(user.email, pw);
+          await state.fb.reauthenticateWithCredential(user, credential);
+          const result = await callFunction('wipeAllData', {});
+          closeModal(); state.view = 'dashboard'; render();
+          toast(`Đã xóa toàn bộ dữ liệu: ${result.rooms || 0} phòng, ${result.accounts || 0} tài khoản.`);
+        } catch (error) { toast(friendlyAuthError(error), 'error'); }
       });
     }
     if (action === 'account-toggle') {
@@ -1510,7 +1538,7 @@ document.addEventListener('click', async (event) => {
     if (action === 'account-reset') {
       const user = state.users.find((item) => item.id === id);
       openModal(`<h2>Đặt lại mật khẩu</h2><p class="muted">Đặt mật khẩu tạm mới cho <b>${esc(user.displayName || user.username)}</b>. Người thuê sẽ phải đổi lại ở lần đăng nhập tiếp theo.</p>
-      <form id="reset-form">${field('Mật khẩu tạm mới', 'password', '', 'required minlength="6" autocomplete="new-password"', 'password')}
+      <form id="reset-form">${field('Mật khẩu tạm mới', 'password', '', 'required minlength="8" autocomplete="new-password"', 'password')}
       <div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
       <button class="btn primary" type="submit">Đặt lại mật khẩu</button></div></form>`);
       $('#reset-form').addEventListener('submit', async (submitEvent) => {
