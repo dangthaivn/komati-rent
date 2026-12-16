@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v10';
+const APP_VERSION = 'v12';
 
 const state = {
   fb: null,
@@ -77,7 +77,7 @@ async function initFirebase() {
         return;
       }
       state.profile = profile;
-      state.view = profile.role === 'admin' ? 'dashboard' : 'home';
+      state.view = ['admin', 'manager'].includes(profile.role) ? 'dashboard' : 'home';
       await loadData();
     } catch (error) {
       toast(error.message || 'Không tải được hồ sơ tài khoản.', 'error');
@@ -94,11 +94,11 @@ async function loadData() {
   const rows = (snap) => snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
   const col = (name) => fb.collection(fb.db, name);
   const ownQuery = (name) => fb.query(col(name), fb.where('roomId', '==', p.roomId));
-  if (p.role === 'admin') {
+  if (p.role === 'admin' || p.role === 'manager') {
     const [rooms, occupants, contracts, users, invoices, payments, tickets, settings, audits] = await Promise.all([
       fb.getDocs(col('rooms')), fb.getDocs(col('occupants')), fb.getDocs(col('contracts')),
-      fb.getDocs(col('users')), fb.getDocs(col('invoices')), fb.getDocs(col('payments')),
-      fb.getDocs(col('maintenanceTickets')), fb.getDoc(fb.doc(fb.db, 'settings', 'general')), fb.getDocs(col('auditLogs')).catch(() => ({ docs: [] })),
+      p.role === 'admin' ? fb.getDocs(col('users')) : Promise.resolve({ docs: [] }), fb.getDocs(col('invoices')), fb.getDocs(col('payments')),
+      fb.getDocs(col('maintenanceTickets')), fb.getDoc(fb.doc(fb.db, 'settings', 'general')), p.role === 'admin' ? fb.getDocs(col('auditLogs')).catch(() => ({ docs: [] })) : Promise.resolve({ docs: [] }),
     ]);
     state.rooms = rows(rooms); state.occupants = rows(occupants); state.contracts = rows(contracts);
     state.users = rows(users); state.invoices = rows(invoices); state.payments = rows(payments);
@@ -198,7 +198,7 @@ function render() {
   }
   if (!state.profile) return renderLogin();
   if (state.profile.mustChangePassword) return renderForceChangePassword();
-  return state.profile.role === 'admin' ? renderAdmin() : renderTenant();
+  return ['admin', 'manager'].includes(state.profile.role) ? renderAdmin() : renderTenant();
 }
 
 function renderLogin() {
@@ -223,7 +223,7 @@ async function onLogin(event) {
   const form = new FormData(event.currentTarget);
   const username = String(form.get('username')).trim().toLowerCase();
   const password = String(form.get('password'));
-  const button = event.currentTarget.querySelector('button');
+  const button = event.currentTarget.querySelector('button[type="submit"]');
   button.disabled = true; button.textContent = 'Đang đăng nhập…';
   try {
     await state.fb.setPersistence(state.fb.auth,
@@ -337,6 +337,11 @@ const ADMIN_NAV = [
   ['maintenance', 'Báo hỏng'], ['contracts', 'Hợp đồng'],
   ['occupants', 'Người ở'], ['accounts', 'Tài khoản'], ['settings', 'Cài đặt'],
 ];
+const MANAGER_NAV = [
+  ['dashboard', 'Tổng quan'], ['rooms', 'Phòng'], ['invoices', 'Hóa đơn'],
+  ['maintenance', 'Báo hỏng'], ['contracts', 'Hợp đồng'], ['occupants', 'Người ở'],
+  ['myaccount', 'Tài khoản'],
+];
 const TENANT_NAV = [
   ['home', 'Phòng của tôi'], ['contract', 'Hợp đồng'], ['invoices', 'Hóa đơn'],
   ['maintenance', 'Báo hỏng'], ['account', 'Tài khoản'],
@@ -348,7 +353,7 @@ function shell(nav, title, subtitle, content) {
   appEl.innerHTML = `
   <div class="shell">
     <aside class="sidebar">
-      <div class="logo"><img class="logo-img" src="icons/icon-192.png" alt=""><div><strong>KOMATI Rent</strong><span>${state.profile.role === 'admin' ? 'Chủ trọ / Admin' : 'Người thuê'}</span></div></div>
+      <div class="logo"><img class="logo-img" src="icons/icon-192.png" alt=""><div><strong>KOMATI Rent</strong><span>${state.profile.role === 'admin' ? 'Chủ trọ / Admin' : state.profile.role === 'manager' ? 'Quản lý' : 'Người thuê'}</span></div></div>
       <nav class="nav">${navHtml}</nav>
       <div class="sidebar-foot">
         <div class="user-chip"><b>${esc(state.profile.displayName || state.profile.username || '')}</b><br>${esc(state.profile.username || state.profile.phone || '')}</div>
@@ -364,6 +369,7 @@ function shell(nav, title, subtitle, content) {
   <nav class="mobile-nav">${navHtml}<button data-action="logout">${navIcon('logout')}<span class="nav-label">Thoát</span></button></nav>`;
   $('#admin-password-btn')?.addEventListener('click', onAdminPasswordClick);
   $('#preview-k80')?.addEventListener('click', previewK80);
+  $('#my-password-form')?.addEventListener('submit', (e) => changePassword(e, false));
 }
 
 function renderAdmin() {
@@ -372,15 +378,26 @@ function renderAdmin() {
     rooms: ['Quản lý phòng', 'Thêm, sửa, lọc trạng thái và xem người đang ở', adminRooms],
     contracts: ['Hợp đồng', 'Ký mới, thanh lý và lịch sử hợp đồng', adminContracts],
     occupants: ['Người ở', 'Danh sách người đang ở và đã chuyển đi', adminOccupants],
-    accounts: ['Tài khoản người thuê', 'Admin cấp, khóa, đặt lại mật khẩu hoặc xóa tài khoản', adminAccounts],
+    accounts: ['Tài khoản', 'Admin cấp, khóa, đặt lại mật khẩu hoặc xóa tài khoản', adminAccounts],
     invoices: ['Hóa đơn & thu tiền', 'Chốt điện nước, VietQR, công nợ, in phiếu và xuất báo cáo', adminInvoices],
     maintenance: ['Báo hỏng', 'Tiếp nhận, sửa chữa và ghi chi phí', adminMaintenance],
     settings: ['Cài đặt', 'Đơn giá, phí cố định, ngân hàng VietQR và bảo mật Admin', adminSettings],
+    myaccount: ['Tài khoản của tôi', 'Đổi mật khẩu của chính bạn', myAccountView],
   };
+  const isManager = state.profile.role === 'manager';
+  if (isManager && ['settings', 'accounts'].includes(state.view)) state.view = 'dashboard';
   const [title, subtitle, fn] = views[state.view] || views.dashboard;
-  shell(ADMIN_NAV, title, subtitle, fn());
+  shell(state.profile.role === 'manager' ? MANAGER_NAV : ADMIN_NAV, title, subtitle, fn());
 }
 
+function myAccountView() {
+  return `<article class="card"><h2>Đổi mật khẩu</h2>
+  <form id="my-password-form"><div class="form-grid one">
+    ${field('Mật khẩu cũ', 'currentPassword', '', 'required autocomplete="current-password"', 'password')}
+    ${field('Mật khẩu mới', 'password', '', 'required minlength="6" autocomplete="new-password"', 'password')}
+    ${field('Nhập lại mật khẩu mới', 'confirm', '', 'required minlength="6" autocomplete="new-password"', 'password')}
+  </div><button class="btn primary" type="submit">Đổi mật khẩu</button></form></article>`;
+}
 function adminDashboard() {
   const total = state.rooms.length;
   const occupied = state.rooms.filter((r) => r.status === 'occupied').length;
@@ -492,22 +509,34 @@ function adminOccupants() {
 }
 
 function adminAccounts() {
-  const tenants = state.users.filter((user) => user.role === 'tenant');
+  const tenants = state.users.filter((user) => ['tenant', 'manager'].includes(user.role));
   return `
-  <div class="alert info">Tài khoản người thuê do Admin cấp và gắn với một phòng. Lần đăng nhập đầu tiên, người thuê <b>bắt buộc đổi mật khẩu tạm</b> trước khi vào app.</div>
-  <div class="toolbar"><span class="muted">${tenants.length} tài khoản người thuê</span><span class="spacer"></span>
+  <div class="toolbar"><span class="muted">${tenants.length} tài khoản</span><span class="spacer"></span>
   <button class="btn primary" data-action="account-add">+ Cấp tài khoản</button></div>
-  ${tenants.length ? `<div class="table-wrap"><table><thead><tr><th>Người thuê</th><th>Tên đăng nhập</th><th>Phòng</th><th>Trạng thái</th><th></th></tr></thead><tbody>
+  ${tenants.length ? `<div class="table-wrap"><table><thead><tr><th>Họ tên</th><th>Tên đăng nhập</th><th>Vai trò / Phòng</th><th>Trạng thái</th><th></th></tr></thead><tbody>
   ${tenants.map((user) => `<tr><td><b>${esc(user.displayName || '')}</b><div class="muted small">${esc(user.phone || '')}</div></td>
     <td>${esc(user.username || '')}${user.mustChangePassword ? '<div><span class="badge amber">chưa đổi mật khẩu đầu</span></div>' : ''}</td>
-    <td>${esc(roomById(user.roomId)?.code || user.roomId || '—')}</td>
+    <td>${user.role === 'manager' ? '<span class="badge">Quản lý</span>' : esc(roomById(user.roomId)?.code || user.roomId || '—')}</td>
     <td><span class="badge ${user.status === 'locked' ? 'red' : ''}">${user.status === 'locked' ? 'Đã khóa' : 'Hoạt động'}</span></td>
     <td><button class="btn ghost" data-action="account-reset" data-id="${user.id}">Đặt lại mật khẩu</button>
     <button class="btn ${user.status === 'locked' ? 'soft' : 'warn'}" data-action="account-toggle" data-id="${user.id}">${user.status === 'locked' ? 'Mở khóa' : 'Khóa'}</button>
     <button class="btn danger" data-action="account-delete" data-id="${user.id}">Xóa</button></td></tr>`).join('')}
-  </tbody></table></div>` : '<div class="empty">Chưa cấp tài khoản người thuê nào.</div>'}`;
+  </tbody></table></div>` : '<div class="empty">Chưa cấp tài khoản nào.</div>'}`;
 }
 
+function activityText(l) {
+  if (l.summary && !/^(invoice|payment|contract|tenantAccount|cleanup)\./.test(l.summary)) return l.summary;
+  const map = { 'invoice.create': 'đã tạo hóa đơn', 'invoice.update': 'đã cập nhật hóa đơn', 'invoice.delete': 'đã xóa hóa đơn',
+    'payment.create': 'đã thu tiền', 'payment.update': 'đã sửa giao dịch thu', 'payment.delete': 'đã xóa giao dịch thu',
+    'contract.create': 'đã ký hợp đồng', 'contract.update': 'đã cập nhật hợp đồng', 'contract.liquidate': 'đã thanh lý hợp đồng',
+    'password.change': 'đã đổi mật khẩu' };
+  return `${l.actorName || 'Admin'} ${map[l.action] || 'đã thực hiện thao tác'}${l.summary ? ` — ${l.summary}` : ''}`;
+}
+function activityTime(l) {
+  const s = l.createdAt?.seconds;
+  if (!s) return '';
+  return new Date(s * 1000).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' });
+}
 function adminSettings() {
   const s = state.settings;
   return `<section class="settings-grid">
@@ -559,8 +588,8 @@ function adminSettings() {
     <article class="card"><h2>Dọn dữ liệu mẫu</h2>
       <p class="muted">Xóa sạch dữ liệu test P101, P102, P103, tenant1, tenant2 cùng hợp đồng/hóa đơn/thanh toán/báo hỏng liên quan để nhập dữ liệu thật. Không xóa tài khoản Admin, phòng/tài khoản khác.</p>
       <button class="btn danger" data-action="cleanup-test">Xóa dữ liệu mẫu</button></article>
-    <article class="card"><h2>Nhật ký kiểm tra gần đây</h2>
-      ${state.auditLogs.length ? `<div class="list">${state.auditLogs.slice(0,10).map(l=>`<div class="list-item"><div><b>${esc(l.action||'')}</b><div class="muted small">${esc(l.summary||'')}</div></div></div>`).join('')}</div>` : '<div class="muted">Chưa có nhật ký.</div>'}
+    <article class="card"><h2>Hoạt động gần đây</h2>
+      ${state.auditLogs.length ? `<div class="list">${state.auditLogs.slice(0,15).map(l=>`<div class="list-item"><div>${esc(activityText(l))}<div class="muted small">${esc(activityTime(l))}</div></div></div>`).join('')}</div>` : '<div class="muted">Chưa có hoạt động.</div>'}
     </article>
   </div></section>`;
 }
@@ -722,22 +751,23 @@ function meterEntryForm() {
   if (!occupied.length) return toast('Chưa có phòng đang thuê.', 'error');
   const period = state.period;
   openModal(`<h2>Chốt điện nước ${periodLabel(period)}</h2>
-  <p class="muted">Chỉ số cũ tự lấy từ hóa đơn tháng trước (hoặc chỉ số đầu hợp đồng). Phí vệ sinh/wifi điền sẵn từ hợp đồng/cài đặt, sửa trực tiếp từng dòng được. Phòng đã có hóa đơn tháng này bị khóa, không tạo trùng.</p>
+  <p class="muted">Chỉ số cũ tự lấy từ hóa đơn tháng trước (hoặc chỉ số đầu hợp đồng). Phí vệ sinh/wifi/phí dịch vụ điền sẵn từ Cài đặt, sửa trực tiếp từng dòng được. Phòng đã có hóa đơn tháng này bị khóa, không tạo trùng.</p>
   <form id="meter-form"><div class="table-wrap"><table class="meter-table"><thead><tr>
-    <th>Phòng</th><th>Điện cũ → mới</th><th>Nước cũ → mới</th><th>Phí vệ sinh</th><th>Wifi</th><th>Chi phí khác</th><th>Ghi chú</th></tr></thead><tbody>
+    <th>Phòng</th><th>Điện cũ → mới</th><th>Nước cũ → mới</th><th>Phí vệ sinh</th><th>Wifi</th><th>Phí dịch vụ</th><th>Ghi chú</th></tr></thead><tbody>
   ${occupied.map((room) => {
     const contract = activeContractForRoom(room.id);
     const old = previousReadings(contract, period);
     const exists = state.invoices.some((i) => i.id === invoiceIdFor(room.id, period));
     const dis = exists ? 'disabled' : '';
-    const cleaning = contract.cleaningFee ?? state.settings.garbageFee ?? 0;
-    const wifi = contract.wifiFee ?? state.settings.wifiFee ?? 0;
+    const cleaning = state.settings.garbageFee ?? contract.cleaningFee ?? 0;
+    const wifi = state.settings.wifiFee ?? contract.wifiFee ?? 0;
+    const service = state.settings.defaultServiceFee ?? contract.monthlyServiceFee ?? 0;
     return `<tr><td><b>${esc(room.code)}</b>${exists ? '<div><span class="badge amber">Đã có hóa đơn</span></div>' : ''}</td>
     <td class="nowrap">${old.electricOld} → <input class="input meter-input" name="e_${room.id}" type="number" step="0.01" min="0" value="${old.electricOld}" ${dis}></td>
     <td class="nowrap">${old.waterOld} → <input class="input meter-input" name="w_${room.id}" type="number" step="0.01" min="0" value="${old.waterOld}" ${dis}></td>
     <td>${moneyInputHtml(`c_${room.id}`, cleaning, dis)}</td>
     <td>${moneyInputHtml(`wf_${room.id}`, wifi, dis)}</td>
-    <td>${moneyInputHtml(`o_${room.id}`, contract.otherFee ?? 0, dis)}</td>
+    <td>${moneyInputHtml(`o_${room.id}`, service, dis)}</td>
     <td><input class="input meter-note" name="n_${room.id}" placeholder="Ghi chú" ${dis}></td></tr>`;
   }).join('')}</tbody></table></div>
   <div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
@@ -755,7 +785,7 @@ function meterEntryForm() {
         const calc = calculateInvoice(contract, state.settings, {
           ...old, electricNew: Number(data[`e_${room.id}`]), waterNew: Number(data[`w_${room.id}`]),
           garbageFee: parseMoney(data[`c_${room.id}`]), wifiFee: parseMoney(data[`wf_${room.id}`]),
-          otherFee: parseMoney(data[`o_${room.id}`]), note: data[`n_${room.id}`] || '',
+          serviceFee: parseMoney(data[`o_${room.id}`]), otherFee: 0, note: data[`n_${room.id}`] || '',
         });
         writes.push({ collection: 'invoices', id, data: {
           roomId: room.id, contractId: contract.id, period, representativeName: contract.representativeName || '',
@@ -825,7 +855,7 @@ function invoiceEditForm(invoice) {
     ${field('Chỉ số nước mới', 'waterNew', invoice.waterNew, 'required min="0" step="0.01"', 'number')}
     ${field('Phí vệ sinh', 'garbageFee', invoice.garbageFee || 0, 'required', 'number')}
     ${field('Phí wifi', 'wifiFee', invoice.wifiFee || 0, 'required', 'number')}
-    ${field('Chi phí khác', 'otherFee', invoice.otherFee || 0, 'required', 'number')}
+    ${field('Phí dịch vụ', 'serviceFee', invoice.serviceFee || 0, 'required', 'number')}
     <div class="field full"><label>Ghi chú</label><input class="input" name="note" value="${esc(invoice.note || '')}"></div>
   </div><div class="modal-actions">
     ${Number(invoice.paidAmount || 0) === 0 ? `<button type="button" class="btn danger" data-action="invoice-delete" data-id="${invoice.id}">Xóa hóa đơn</button>` : ''}
@@ -841,7 +871,7 @@ function invoiceEditForm(invoice) {
         { electricOld: Number(data.electricOld), electricNew: Number(data.electricNew),
           waterOld: Number(data.waterOld), waterNew: Number(data.waterNew),
           garbageFee: parseMoney(data.garbageFee), wifiFee: parseMoney(data.wifiFee),
-          otherFee: parseMoney(data.otherFee), note: data.note });
+          serviceFee: parseMoney(data.serviceFee), otherFee: invoice.otherFee || 0, note: data.note });
       if (calc.total < Number(invoice.paidAmount || 0)) throw new Error('Tổng mới nhỏ hơn số đã thu. Hãy sửa giao dịch thu tiền trước.');
       await applyWrites([{ collection: 'invoices', id: invoice.id, data: {
         ...calc, status: invoiceStatus(calc.total, invoice.paidAmount), updatedBy: state.profile.id,
@@ -908,8 +938,8 @@ function previewK80() {
   const sample = { period: currentPeriod(), representativeName: 'Nguyễn Văn Mẫu', rent: 2500000,
     electricOld: 1200, electricNew: 1300, electricAmount: 350000,
     waterOld: 80, waterNew: 90, waterAmount: 150000,
-    garbageFee: 10000, wifiFee: 20000, serviceFee: 0, otherFee: 0,
-    total: 3030000, paidAmount: 0 };
+    garbageFee: 10000, wifiFee: 20000, serviceFee: Number(s.defaultServiceFee ?? 100000), otherFee: 0,
+    total: 3030000 + Number(s.defaultServiceFee ?? 100000), paidAmount: 0 };
   openModal(`<h2>Mẫu phiếu thu K80</h2><p class="muted small">Dữ liệu mẫu — tùy chọn đang chỉnh được áp dụng ngay, chưa cần lưu.</p>
     <div class="k80-preview">${k80ReceiptHtml(sample, s, 'P101')}</div>
     <div class="modal-actions"><button type="button" class="btn" data-action="close-modal">Đóng</button></div>`);
@@ -1354,12 +1384,12 @@ function contractLiquidateForm(contract) {
 
 function accountForm() {
   const occupied = state.rooms.filter((room) => room.status === 'occupied');
-  if (!occupied.length) return toast('Cần có phòng đang thuê trước khi cấp tài khoản.', 'error');
-  openModal(`<h2>Cấp tài khoản người thuê</h2>
-  <p class="muted">Mật khẩu dưới đây là mật khẩu tạm. Người thuê bắt buộc đổi ở lần đăng nhập đầu tiên.</p>
+  openModal(`<h2>Cấp tài khoản</h2>
+  <p class="muted">Mật khẩu dưới đây là mật khẩu tạm, bắt buộc đổi ở lần đăng nhập đầu tiên.</p>
   <form id="account-form"><div class="form-grid">
-    ${selectField('Phòng', 'roomId', occupied.map((r) => [r.id, r.code]))}
-    ${field('Họ tên người thuê', 'displayName', '', 'required')}
+    ${selectField('Vai trò', 'role', [['tenant', 'Người thuê'], ['manager', 'Quản lý']])}
+    ${selectField('Phòng (chỉ Người thuê)', 'roomId', occupied.map((r) => [r.id, r.code]))}
+    ${field('Họ tên', 'displayName', '', 'required')}
     ${field('Tên đăng nhập', 'username', '', 'required pattern="[a-zA-Z0-9._-]+" placeholder="Ví dụ: 0901000001"')}
     ${field('Số điện thoại', 'phone', '', 'inputmode="tel"')}
     ${field('Mật khẩu tạm', 'password', '', 'required minlength="6" autocomplete="new-password"', 'password')}
@@ -1372,10 +1402,11 @@ function accountForm() {
     try {
       await callFunction('createTenantAccount', {
         username: data.username.trim().toLowerCase(), password: data.password,
-        displayName: data.displayName.trim(), phone: data.phone.trim(),
-        roomId: data.roomId, contractId: contract?.id || null,
+        displayName: data.displayName.trim(), phone: data.phone.trim(), role: data.role,
+        roomId: data.role === 'manager' ? null : data.roomId,
+        contractId: data.role === 'manager' ? null : (contract?.id || null),
       });
-      closeModal(); render(); toast('Đã cấp tài khoản. Người thuê sẽ phải đổi mật khẩu ở lần đăng nhập đầu.');
+      closeModal(); render(); toast('Đã cấp tài khoản. Người dùng sẽ phải đổi mật khẩu ở lần đăng nhập đầu.');
     } catch (error) {
       toast(error.message || 'Chưa tạo được tài khoản. Kiểm tra Cloud Functions đã deploy chưa.', 'error');
     }

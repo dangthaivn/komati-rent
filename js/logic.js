@@ -138,7 +138,7 @@ export function calculateInvoice(contract, settings = {}, input = {}) {
   const waterPrice = Number(contract.waterPrice ?? settings.defaultWaterPrice ?? 0);
   const electricAmount = Math.round(electricUsed * electricPrice);
   const waterAmount = Math.round(waterUsed * waterPrice);
-  const serviceFee = parseMoney(contract.monthlyServiceFee ?? settings.defaultServiceFee ?? 0);
+  const serviceFee = Math.max(0, parseMoney(input.serviceFee ?? settings.defaultServiceFee ?? contract.monthlyServiceFee ?? 0));
   const garbageFee = Math.max(0, parseMoney(input.garbageFee ?? contract.cleaningFee ?? settings.garbageFee ?? 0));
   const wifiFee = Math.max(0, parseMoney(input.wifiFee ?? contract.wifiFee ?? settings.wifiFee ?? 0));
   const otherFee = Math.max(0, parseMoney(input.otherFee ?? contract.otherFee ?? 0));

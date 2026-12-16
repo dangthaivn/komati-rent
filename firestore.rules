@@ -32,6 +32,14 @@ service cloud.firestore {
       return isActiveUser() && profile().role == 'admin';
     }
 
+    function isManager() {
+      return isActiveUser() && profile().role == 'manager';
+    }
+
+    function isStaff() {
+      return isAdmin() || isManager();
+    }
+
     function isTenant() {
       return isActiveUser() && profile().role == 'tenant';
     }
@@ -102,60 +110,60 @@ service cloud.firestore {
 
     // ---------- rooms ----------
     match /rooms/{roomId} {
-      allow get: if isAdmin() || isOwnRoom(roomId);
-      allow list: if isAdmin();
-      allow create, update: if isAdmin() && validRoom(request.resource.data);
-      allow delete: if isAdmin() && resource.data.status == 'vacant';
+      allow get: if isStaff() || isOwnRoom(roomId);
+      allow list: if isStaff();
+      allow create, update: if isStaff() && validRoom(request.resource.data);
+      allow delete: if isStaff() && resource.data.status == 'vacant';
     }
 
     // ---------- occupants ----------
     match /occupants/{occupantId} {
-      allow read: if isAdmin() || isOwnRoom(resource.data.roomId);
-      allow create, update: if isAdmin()
+      allow read: if isStaff() || isOwnRoom(resource.data.roomId);
+      allow create, update: if isStaff()
         && request.resource.data.roomId is string
         && request.resource.data.fullName is string
         && request.resource.data.fullName.size() > 0
         && request.resource.data.status in ['active', 'moved_out'];
-      allow delete: if isAdmin();
+      allow delete: if isStaff();
     }
 
     // ---------- contracts ----------
     match /contracts/{contractId} {
-      allow read: if isAdmin() || isOwnRoom(resource.data.roomId);
-      allow create, update: if isAdmin() && validContract(request.resource.data);
+      allow read: if isStaff() || isOwnRoom(resource.data.roomId);
+      allow create, update: if isStaff() && validContract(request.resource.data);
       // Không xóa hợp đồng để giữ lịch sử; thanh lý chỉ đổi status = ended.
       allow delete: if false;
     }
 
     // ---------- invoices (Phase 2) ----------
     match /invoices/{invoiceId} {
-      allow read: if isAdmin() || isOwnRoom(resource.data.roomId);
+      allow read: if isStaff() || isOwnRoom(resource.data.roomId);
       // ID hóa đơn cố định roomId_period: Firestore không cho tạo trùng phòng/tháng.
-      allow create: if isAdmin() && validInvoice(request.resource.data)
+      allow create: if isStaff() && validInvoice(request.resource.data)
         && invoiceId == request.resource.data.roomId + '_' + request.resource.data.period
         && request.resource.data.paidAmount == 0;
-      allow update: if isAdmin() && validInvoice(request.resource.data)
+      allow update: if isStaff() && validInvoice(request.resource.data)
         && request.resource.data.roomId == resource.data.roomId
         && request.resource.data.period == resource.data.period;
-      allow delete: if isAdmin() && resource.data.paidAmount == 0;
+      allow delete: if isStaff() && resource.data.paidAmount == 0;
     }
 
     // ---------- payments (Phase 2) ----------
     match /payments/{paymentId} {
-      allow read: if isAdmin() || isOwnRoom(resource.data.roomId);
-      allow create, update: if isAdmin()
+      allow read: if isStaff() || isOwnRoom(resource.data.roomId);
+      allow create, update: if isStaff()
         && request.resource.data.roomId is string
         && request.resource.data.invoiceId is string
         && request.resource.data.amount is number
         && request.resource.data.amount > 0
         && request.resource.data.method in ['cash', 'transfer'];
-      allow delete: if isAdmin();
+      allow delete: if isStaff();
     }
 
     // ---------- maintenanceTickets (Phase 3) ----------
     match /maintenanceTickets/{ticketId} {
-      allow read: if isAdmin() || isOwnRoom(resource.data.roomId);
-      allow create: if isAdmin()
+      allow read: if isStaff() || isOwnRoom(resource.data.roomId);
+      allow create: if isStaff()
         || (isOwnRoom(request.resource.data.roomId)
             && request.resource.data.createdBy == request.auth.uid
             && request.resource.data.status == 'pending'
@@ -167,11 +175,11 @@ service cloud.firestore {
             && (!('imageSize' in request.resource.data)
                 || request.resource.data.imageSize < 800 * 1024));
       // Người thuê không tự đổi trạng thái/chi phí sửa chữa.
-      allow update: if isAdmin()
+      allow update: if isStaff()
         && request.resource.data.status in ['pending', 'in_progress', 'done']
         && nonNegative(request.resource.data.repairCost)
         && request.resource.data.roomId == resource.data.roomId;
-      allow delete: if isAdmin();
+      allow delete: if isStaff();
     }
 
     // ---------- settings ----------

@@ -48,10 +48,17 @@ function requirePassword(password) {
   }
 }
 
+async function actorInfo(uid) {
+  if (!uid || uid === 'server') return { actorName: 'Hệ thống', actorRole: 'system' };
+  const snap = await db.collection('users').doc(uid).get().catch(() => null);
+  const d = snap?.data() || {};
+  const roleLabel = d.role === 'admin' ? 'Admin' : d.role === 'manager' ? 'Quản lý' : d.role === 'tenant' ? 'Người thuê' : '';
+  return { actorName: `${roleLabel} ${d.displayName || d.username || ''}`.trim() || 'Không rõ', actorRole: d.role || 'unknown' };
+}
 async function writeAudit(actorUid, action, targetId, summary) {
+  const actor = await actorInfo(actorUid);
   await db.collection('auditLogs').add({
-    actorUid,
-    actorRole: 'admin',
+    actorUid, ...actor,
     action,
     targetType: 'users',
     targetId,
@@ -62,14 +69,19 @@ async function writeAudit(actorUid, action, targetId, summary) {
 
 exports.createTenantAccount = onCall(FUNCTION_OPTIONS, async (request) => {
   await requireAdmin(request);
-  const { username, password, displayName, phone, roomId, contractId } = request.data || {};
+  const { username, password, displayName, phone, roomId, contractId, role = 'tenant' } = request.data || {};
   requirePassword(password);
-  if (!displayName || !roomId) {
-    throw new HttpsError('invalid-argument', 'Thiếu họ tên người thuê hoặc phòng.');
+  if (!['tenant', 'manager'].includes(role)) {
+    throw new HttpsError('invalid-argument', 'Vai trò không hợp lệ.');
   }
-
-  const roomSnap = await db.collection('rooms').doc(roomId).get();
-  if (!roomSnap.exists) throw new HttpsError('not-found', 'Không tìm thấy phòng.');
+  if (!displayName || (role === 'tenant' && !roomId)) {
+    throw new HttpsError('invalid-argument', 'Thiếu họ tên hoặc phòng.');
+  }
+  let roomSnap = null;
+  if (role === 'tenant') {
+    roomSnap = await db.collection('rooms').doc(roomId).get();
+    if (!roomSnap.exists) throw new HttpsError('not-found', 'Không tìm thấy phòng.');
+  }
 
   if (contractId) {
     const contractSnap = await db.collection('contracts').doc(contractId).get();
@@ -87,16 +99,16 @@ exports.createTenantAccount = onCall(FUNCTION_OPTIONS, async (request) => {
       displayName: String(displayName).trim(),
       disabled: false,
     });
-    await auth.setCustomUserClaims(userRecord.uid, { role: 'tenant', roomId });
+    await auth.setCustomUserClaims(userRecord.uid, role === 'manager' ? { role } : { role, roomId });
     await db.collection('users').doc(userRecord.uid).set({
       username: String(username).trim().toLowerCase(),
       email,
       displayName: String(displayName).trim(),
       phone: String(phone || '').trim(),
-      role: 'tenant',
+      role,
       status: 'active',
-      roomId,
-      contractId: contractId || null,
+      roomId: role === 'manager' ? null : roomId,
+      contractId: role === 'manager' ? null : (contractId || null),
       mustChangePassword: true,
       createdBy: request.auth.uid,
       createdAt: FieldValue.serverTimestamp(),
@@ -111,7 +123,7 @@ exports.createTenantAccount = onCall(FUNCTION_OPTIONS, async (request) => {
   }
 
   await writeAudit(request.auth.uid, 'tenantAccount.create', userRecord.uid,
-    `Cấp tài khoản ${username} cho phòng ${roomSnap.data().code || roomId}`);
+    role === 'manager' ? `đã cấp tài khoản Quản lý ${username}` : `đã cấp tài khoản ${username} cho phòng ${roomSnap.data().code || roomId}`);
   return { uid: userRecord.uid };
 });
 
@@ -122,7 +134,7 @@ exports.setTenantAccountStatus = onCall(FUNCTION_OPTIONS, async (request) => {
     throw new HttpsError('invalid-argument', 'Thiếu tài khoản hoặc trạng thái không hợp lệ.');
   }
   const profileSnap = await db.collection('users').doc(uid).get();
-  if (!profileSnap.exists || profileSnap.data().role !== 'tenant') {
+  if (!profileSnap.exists || !['tenant', 'manager'].includes(profileSnap.data().role)) {
     throw new HttpsError('not-found', 'Không tìm thấy tài khoản người thuê.');
   }
   await auth.updateUser(uid, { disabled: status === 'locked' });
@@ -141,7 +153,7 @@ exports.resetTenantPassword = onCall(FUNCTION_OPTIONS, async (request) => {
   const { uid, password } = request.data || {};
   requirePassword(password);
   const profileSnap = await db.collection('users').doc(uid).get();
-  if (!profileSnap.exists || profileSnap.data().role !== 'tenant') {
+  if (!profileSnap.exists || !['tenant', 'manager'].includes(profileSnap.data().role)) {
     throw new HttpsError('not-found', 'Không tìm thấy tài khoản người thuê.');
   }
   await auth.updateUser(uid, { password });
@@ -160,7 +172,7 @@ exports.deleteTenantAccount = onCall(FUNCTION_OPTIONS, async (request) => {
   await requireAdmin(request);
   const { uid } = request.data || {};
   const profileSnap = await db.collection('users').doc(uid).get();
-  if (!profileSnap.exists || profileSnap.data().role !== 'tenant') {
+  if (!profileSnap.exists || !['tenant', 'manager'].includes(profileSnap.data().role)) {
     throw new HttpsError('not-found', 'Không tìm thấy tài khoản người thuê.');
   }
   const username = profileSnap.data().username || uid;
@@ -174,39 +186,65 @@ exports.deleteTenantAccount = onCall(FUNCTION_OPTIONS, async (request) => {
 
 
 /* ---------- Nhật ký kiểm tra phía máy chủ ---------- */
+const fmtMoney = (n) => `${Number(n || 0).toLocaleString('vi-VN')}đ`;
+async function roomCode(roomId) {
+  if (!roomId) return '';
+  const snap = await db.collection('rooms').doc(roomId).get().catch(() => null);
+  return snap?.data()?.code || roomId;
+}
 async function serverAudit(action, targetType, targetId, data, summary) {
+  const actorUid = data?.updatedBy || data?.createdBy || data?.deletedBy || 'server';
+  const actor = await actorInfo(actorUid);
   await db.collection('auditLogs').add({
-    actorUid: data?.updatedBy || data?.createdBy || data?.deletedBy || 'server',
-    actorRole: 'admin', action, targetType, targetId, summary,
+    actorUid, ...actor, action, targetType, targetId,
+    summary: `${actor.actorName} ${summary}`,
     createdAt: FieldValue.serverTimestamp(),
   });
 }
 const auditTrigger = (collection, action, summarize) => ({
   created: onDocumentCreated({ document: `${collection}/{id}`, ...FUNCTION_OPTIONS }, async (event) => {
     const data = event.data?.data() || {};
-    await serverAudit(`${action}.create`, collection, event.params.id, data, summarize(data, event.params.id));
+    await serverAudit(`${action}.create`, collection, event.params.id, data, await summarize('create', data, event.params.id));
   }),
   updated: onDocumentUpdated({ document: `${collection}/{id}`, ...FUNCTION_OPTIONS }, async (event) => {
     const before = event.data?.before?.data() || {};
     const after = event.data?.after?.data() || {};
-    const label = collection === 'contracts' && before.status !== 'ended' && after.status === 'ended'
-      ? 'contract.liquidate' : `${action}.update`;
-    await serverAudit(label, collection, event.params.id, after, summarize(after, event.params.id));
+    const liquidated = collection === 'contracts' && before.status !== 'ended' && after.status === 'ended';
+    const label = liquidated ? 'contract.liquidate' : `${action}.update`;
+    await serverAudit(label, collection, event.params.id, after,
+      await summarize(liquidated ? 'liquidate' : 'update', after, event.params.id));
   }),
   deleted: onDocumentDeleted({ document: `${collection}/{id}`, ...FUNCTION_OPTIONS }, async (event) => {
     const data = event.data?.data() || {};
-    await serverAudit(`${action}.delete`, collection, event.params.id, data, summarize(data, event.params.id));
+    await serverAudit(`${action}.delete`, collection, event.params.id, data, await summarize('delete', data, event.params.id));
   }),
 });
-const invoiceAudit = auditTrigger('invoices', 'invoice', (d, id) => `Hóa đơn ${id} kỳ ${d.period || ''} tổng ${d.total || 0} đã thu ${d.paidAmount || 0}`);
+const invoiceAudit = auditTrigger('invoices', 'invoice', async (verb, d) => {
+  const code = await roomCode(d.roomId);
+  const [y, m] = String(d.period || '').split('-');
+  const when = m ? `tháng ${Number(m)}/${y}` : '';
+  if (verb === 'create') return `đã tạo hóa đơn ${code} ${when} — ${fmtMoney(d.total)}`;
+  if (verb === 'delete') return `đã xóa hóa đơn ${code} ${when}`;
+  return `đã cập nhật hóa đơn ${code} ${when} — tổng ${fmtMoney(d.total)}, đã thu ${fmtMoney(d.paidAmount)}`;
+});
 exports.auditInvoiceCreated = invoiceAudit.created;
 exports.auditInvoiceUpdated = invoiceAudit.updated;
 exports.auditInvoiceDeleted = invoiceAudit.deleted;
-const paymentAudit = auditTrigger('payments', 'payment', (d, id) => `Thu tiền ${id} hóa đơn ${d.invoiceId || ''} số tiền ${d.amount || 0}`);
+const paymentAudit = auditTrigger('payments', 'payment', async (verb, d) => {
+  const code = await roomCode(d.roomId);
+  if (verb === 'create') return `đã thu ${fmtMoney(d.amount)} phòng ${code}`;
+  if (verb === 'delete') return `đã xóa giao dịch thu ${fmtMoney(d.amount)} phòng ${code}`;
+  return `đã sửa giao dịch thu ${fmtMoney(d.amount)} phòng ${code}`;
+});
 exports.auditPaymentCreated = paymentAudit.created;
 exports.auditPaymentUpdated = paymentAudit.updated;
 exports.auditPaymentDeleted = paymentAudit.deleted;
-const contractAudit = auditTrigger('contracts', 'contract', (d, id) => `Hợp đồng ${id} phòng ${d.roomId || ''} trạng thái ${d.status || ''}`);
+const contractAudit = auditTrigger('contracts', 'contract', async (verb, d) => {
+  const code = await roomCode(d.roomId);
+  if (verb === 'liquidate') return `đã thanh lý hợp đồng phòng ${code}`;
+  if (verb === 'create') return `đã ký hợp đồng phòng ${code} — ${d.representativeName || ''}`;
+  return `đã cập nhật hợp đồng phòng ${code}`;
+});
 exports.auditContractCreated = contractAudit.created;
 exports.auditContractUpdated = contractAudit.updated;
 
@@ -234,4 +272,25 @@ exports.cleanupTestData = onCall(FUNCTION_OPTIONS, async (request) => {
   await writeAudit(request.auth.uid, 'cleanup.testData', 'test-data',
     `Xóa dữ liệu mẫu: ${deleted.rooms} phòng, ${deleted.accounts} tài khoản, ${deleted.documents} chứng từ`);
   return deleted;
+});
+
+const ticketAudit = auditTrigger('maintenanceTickets', 'ticket', async (verb, d) => {
+  const code = await roomCode(d.roomId);
+  if (verb === 'create') return `đã gửi báo hỏng phòng ${code}`;
+  return `đã cập nhật báo hỏng phòng ${code} (${d.status || ''})`;
+});
+exports.auditTicketCreated = ticketAudit.created;
+exports.auditTicketUpdated = ticketAudit.updated;
+exports.auditPasswordChanged = onDocumentUpdated({ document: 'users/{id}', ...FUNCTION_OPTIONS }, async (event) => {
+  const before = event.data?.before?.data() || {};
+  const after = event.data?.after?.data() || {};
+  if (!after.passwordChangedAt || after.passwordChangedAt === before.passwordChangedAt) return;
+  const actor = await actorInfo(event.params.id);
+  const code = after.roomId ? await roomCode(after.roomId) : '';
+  await db.collection('auditLogs').add({
+    actorUid: event.params.id, ...actor, action: 'password.change', targetType: 'users',
+    targetId: event.params.id,
+    summary: `${actor.actorName}${code ? ` (${code})` : ''} đã đổi mật khẩu`,
+    createdAt: FieldValue.serverTimestamp(),
+  });
 });
