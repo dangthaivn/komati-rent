@@ -148,3 +148,22 @@ th,td{padding:12px 13px;border-bottom:1px solid var(--line);text-align:left;vert
 .room-actions{display:flex;flex-wrap:nowrap;gap:6px}
 .room-actions .btn{white-space:nowrap;padding:7px 10px;font-size:13px;flex:1}
 @media(max-width:640px){.room-full{display:none}.room-short{display:inline}.room-actions .btn{padding:7px 6px;font-size:12.5px}}
+.kpis-5{grid-template-columns:repeat(5,1fr)}
+@media(max-width:1100px){.kpis-5{grid-template-columns:repeat(2,1fr)}}
+.vacant-list{max-height:110px;overflow:auto;font-size:13px}
+.chart-12 .month-short{display:none}
+@media(max-width:640px){.chart-12 .month-full{display:none}.chart-12 .month-short{display:inline}}
+.year-select{width:auto}
+.thu-chi{display:grid;grid-template-columns:1fr 1fr;gap:0 28px}
+.tc-head{font-weight:800;padding:6px 0;border-bottom:2px solid #e2e8f0}
+.tc-row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f1f5f9}
+.tc-total{font-weight:800;border-top:2px solid #e2e8f0}
+.room-ticket{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;background:#fff7ed;border-radius:8px;padding:7px 9px;font-size:13px}
+.member-toolbar .input{width:auto}
+#member-search{flex:1;min-width:200px}
+.member-actions{white-space:nowrap}
+.address-grid{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:8px}
+@media(max-width:640px){.address-grid{grid-template-columns:1fr}}
+.contract-preview{white-space:pre-wrap;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px;max-height:46vh;overflow:auto;font-family:inherit;font-size:13.5px}
+.agree-row{display:flex;gap:28px;margin:10px 0}
+.template-upload{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}

@@ -21,6 +21,10 @@ service firebase.storage {
       return signedIn() && profile().role in ['admin', 'manager'] && profile().status == 'active';
     }
 
+    function isOwner() {
+      return signedIn() && profile().role == 'admin' && profile().status == 'active';
+    }
+
     function isTenantOf(roomId) {
       return signedIn()
         && profile().role == 'tenant'
@@ -43,6 +47,15 @@ service firebase.storage {
     // Ảnh giấy tờ nếu sau này cần: chỉ Admin, người thuê không xem qua app.
     match /private-documents/{roomId}/{fileName} {
       allow read, write: if isAdmin() && isImageWithinLimit();
+    }
+
+    // Mẫu hợp đồng Word: Chủ trọ tải lên/ghi đè, nhân viên đọc để ký hợp đồng.
+    match /templates/{fileName} {
+      allow read: if isAdmin();
+      allow create, update: if isOwner()
+        && request.resource.size < 5 * 1024 * 1024
+        && fileName.matches('.*\\.docx');
+      allow delete: if isOwner();
     }
 
     match /{allPaths=**} {

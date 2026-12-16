@@ -304,7 +304,7 @@ exports.wipeAllData = onCall(FUNCTION_OPTIONS, async (request) => {
   await requireAdmin(request);
   const { getStorage } = require('firebase-admin/storage');
   let documents = 0; let rooms = 0; let accounts = 0;
-  for (const collection of ['invoices', 'payments', 'maintenanceTickets', 'occupants', 'contracts', 'rooms', 'auditLogs']) {
+  for (const collection of ['invoices', 'payments', 'maintenanceTickets', 'occupants', 'contracts', 'rooms', 'auditLogs', 'monthlyExpenses']) {
     const snap = await db.collection(collection).get();
     for (const doc of snap.docs) { await doc.ref.delete(); documents += 1; if (collection === 'rooms') rooms += 1; }
   }

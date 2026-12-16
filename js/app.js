@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v14';
+const APP_VERSION = 'v15';
 
 const state = {
   fb: null,
@@ -29,7 +29,7 @@ const state = {
   profile: null,
   view: 'dashboard',
   rooms: [], occupants: [], contracts: [], users: [],
-  invoices: [], payments: [], maintenanceTickets: [], settings: {},
+  invoices: [], payments: [], maintenanceTickets: [], settings: {}, monthlyExpenses: [], dashYear: new Date().getFullYear(), memberSearch: '', memberSort: 'az', memberFilter: 'active',
   roomFilter: 'all', search: '', loading: true, period: currentPeriod(), auditLogs: [],
 };
 
@@ -95,15 +95,17 @@ async function loadData() {
   const col = (name) => fb.collection(fb.db, name);
   const ownQuery = (name) => fb.query(col(name), fb.where('roomId', '==', p.roomId));
   if (p.role === 'admin' || p.role === 'manager') {
-    const [rooms, occupants, contracts, users, invoices, payments, tickets, settings, audits] = await Promise.all([
+    const [rooms, occupants, contracts, users, invoices, payments, tickets, settings, audits, expenses] = await Promise.all([
       fb.getDocs(col('rooms')), fb.getDocs(col('occupants')), fb.getDocs(col('contracts')),
       p.role === 'admin' ? fb.getDocs(col('users')) : Promise.resolve({ docs: [] }), fb.getDocs(col('invoices')), fb.getDocs(col('payments')),
       fb.getDocs(col('maintenanceTickets')), fb.getDoc(fb.doc(fb.db, 'settings', 'general')), p.role === 'admin' ? fb.getDocs(col('auditLogs')).catch(() => ({ docs: [] })) : Promise.resolve({ docs: [] }),
+      p.role === 'admin' ? fb.getDocs(col('monthlyExpenses')).catch(() => ({ docs: [] })) : Promise.resolve({ docs: [] }),
     ]);
     state.rooms = rows(rooms); state.occupants = rows(occupants); state.contracts = rows(contracts);
     state.users = rows(users); state.invoices = rows(invoices); state.payments = rows(payments);
     state.maintenanceTickets = rows(tickets);
     state.settings = settings.exists() ? { id: 'general', ...settings.data() } : {};
+    state.monthlyExpenses = rows(expenses);
     state.auditLogs = rows(audits).sort((a,b)=>String(b.createdAt?.seconds||b.createdAt||'').localeCompare(String(a.createdAt?.seconds||a.createdAt||''))).slice(0,50);
   } else {
     const [room, occupants, contracts, invoices, payments, tickets, settings] = await Promise.all([
@@ -337,7 +339,7 @@ const NAV_ICONS = {
   invoices: '<path d="M5 3h14v18l-2.3-1.5L14.4 21l-2.4-1.5L9.6 21l-2.3-1.5L5 21Z"/><path d="M8.5 8h7M8.5 12h7"/>',
   maintenance: '<path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3Z"/>',
   contracts: '<path d="M6 2h9l5 5v15H6Z"/><path d="M14 2v6h6M9 13h6M9 17h6"/>',
-  occupants: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 5.6M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/>',
+  members: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 5.6M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/>',
   accounts: '<circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 9.3-9.3M17 5l3 3M14 8l2.5 2.5"/>',
   settings: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>',
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1Z"/>',
@@ -347,14 +349,12 @@ const NAV_ICONS = {
 };
 const navIcon = (view) => `<span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICONS[view] || ''}</svg></span>`;
 const ADMIN_NAV = [
-  ['dashboard', 'Tổng quan'], ['rooms', 'Phòng'], ['invoices', 'Hóa đơn'],
-  ['maintenance', 'Báo hỏng'], ['contracts', 'Hợp đồng'],
-  ['occupants', 'Người ở'], ['accounts', 'Tài khoản'], ['settings', 'Cài đặt'],
+  ['dashboard', 'Tổng quan'], ['rooms', 'Danh sách phòng'], ['invoices', 'Hóa đơn'],
+  ['members', 'Thành viên'], ['settings', 'Cài đặt'],
 ];
 const MANAGER_NAV = [
-  ['dashboard', 'Tổng quan'], ['rooms', 'Phòng'], ['invoices', 'Hóa đơn'],
-  ['maintenance', 'Báo hỏng'], ['contracts', 'Hợp đồng'], ['occupants', 'Người ở'],
-  ['myaccount', 'Tài khoản'],
+  ['dashboard', 'Tổng quan'], ['rooms', 'Danh sách phòng'], ['invoices', 'Hóa đơn'],
+  ['members', 'Thành viên'],
 ];
 const TENANT_NAV = [
   ['home', 'Phòng của tôi'], ['contract', 'Hợp đồng'], ['invoices', 'Hóa đơn'],
@@ -384,12 +384,19 @@ function shell(nav, title, subtitle, content) {
   $('#admin-password-btn')?.addEventListener('click', onAdminPasswordClick);
   $('#preview-k80')?.addEventListener('click', previewK80);
   $('#my-password-form')?.addEventListener('submit', (e) => changePassword(e, false));
+  $('#dash-year')?.addEventListener('change', (e) => { state.dashYear = Number(e.target.value); render(); });
+  $('#member-search')?.addEventListener('input', (e) => { state.memberSearch = e.target.value; const pos = e.target.selectionStart; render(); const el = $('#member-search'); el.focus(); el.setSelectionRange(pos, pos); });
+  $('#member-sort')?.addEventListener('change', (e) => { state.memberSort = e.target.value; render(); });
+  $('#member-filter')?.addEventListener('change', (e) => { state.memberFilter = e.target.value; render(); });
+  $('#contract-template-file')?.addEventListener('change', uploadContractTemplate);
+  $('#download-template-standard')?.addEventListener('click', downloadStandardTemplate);
 }
 
 function renderAdmin() {
   const views = {
-    dashboard: ['Tổng quan', 'Tình hình phòng, người ở và hợp đồng sắp hết hạn', adminDashboard],
-    rooms: ['Quản lý phòng', 'Thêm, sửa, lọc trạng thái và xem người đang ở', adminRooms],
+    dashboard: ['Tổng quan', 'Tình hình phòng, người ở và hợp đồng sắp hết hạn', adminDashboardV15],
+    rooms: ['Danh sách phòng', 'Quản lý phòng và xử lý báo hỏng', adminRooms],
+    members: ['Thành viên', 'Người ở, tài khoản và hợp đồng', adminMembers],
     contracts: ['Hợp đồng', 'Ký mới, thanh lý và lịch sử hợp đồng', adminContracts],
     occupants: ['Người ở', 'Danh sách người đang ở và đã chuyển đi', adminOccupants],
     accounts: ['Tài khoản', 'Chủ trọ cấp, khóa, đặt lại mật khẩu hoặc xóa tài khoản', adminAccounts],
@@ -399,7 +406,9 @@ function renderAdmin() {
     myaccount: ['Tài khoản của tôi', 'Đổi mật khẩu của chính bạn', myAccountView],
   };
   const isManager = state.profile.role === 'manager';
-  if (isManager && ['settings', 'accounts'].includes(state.view)) state.view = 'dashboard';
+  if (isManager && state.view === 'settings') state.view = 'dashboard';
+  if (['contracts', 'occupants', 'accounts'].includes(state.view)) state.view = 'members';
+  if (state.view === 'maintenance') state.view = 'rooms';
   const [title, subtitle, fn] = views[state.view] || views.dashboard;
   shell(state.profile.role === 'manager' ? MANAGER_NAV : ADMIN_NAV, title, subtitle, fn());
 }
@@ -468,7 +477,7 @@ function adminRooms() {
   return `
   <div class="toolbar">
     <input class="input" id="room-search" placeholder="Tìm mã phòng…" value="${esc(state.search)}">
-    ${['all', 'vacant', 'occupied', 'maintenance'].map((status) =>
+    ${['all', 'vacant', 'occupied'].map((status) =>
       `<button class="btn ${state.roomFilter === status ? 'primary' : 'ghost'}" data-action="room-filter" data-filter="${status}">${status === 'all' ? 'Tất cả' : roomStatusLabel(status)}</button>`).join('')}
     <span class="spacer"></span><button class="btn primary" data-action="room-add">+ Thêm phòng</button>
   </div>
@@ -489,7 +498,12 @@ function adminRooms() {
         <button class="btn ghost" data-action="room-edit" data-id="${room.id}">Sửa</button>
         ${room.status === 'vacant' ? `<button class="btn primary" data-action="contract-sign" data-room="${room.id}">Ký hợp đồng</button>` : ''}
         ${contract ? `<button class="btn warn" data-action="contract-liquidate" data-id="${contract.id}">Thanh lý</button>` : ''}
-      </div></article>`;
+      </div>
+      ${(() => { const open = state.maintenanceTickets.filter((x) => x.roomId === room.id && x.status !== 'done')
+          .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+        return open.length ? `<div class="room-ticket"><span><b>Báo hỏng:</b> ${esc(open[0].title || open[0].description || '')}${open.length > 1 ? ` <span class="badge amber">(+${open.length - 1})</span>` : ''}</span>
+        <button class="btn soft" data-action="ticket-update" data-id="${open[0].id}">Xử lý</button></div>` : ''; })()}
+      </article>`;
   }).join('')}</section>` : '<div class="empty">Không có phòng phù hợp. Bấm “Thêm phòng” để tạo phòng đầu tiên.</div>'}`;
 }
 
@@ -566,12 +580,22 @@ function adminSettings() {
   const s = state.settings;
   return `<section class="settings-grid">
   <form id="settings-form" class="settings-side">
-  <article class="card"><h2>Thông tin & Đơn giá</h2>
+  <article class="card"><h2>Thông tin</h2>
     <div class="form-grid">
       ${field('Tên nhà trọ', 'houseName', s.houseName || 'KOMATI Rent', 'required')}
-      ${field('Địa chỉ', 'address', s.address || '')}
-      ${field('Số điện thoại', 'phone', s.phone || '', 'inputmode="tel" autocomplete="tel"')}
+      ${field('Địa chỉ nhà trọ', 'address', s.address || '')}
+      ${field('Số điện thoại nhà trọ', 'phone', s.phone || '', 'inputmode="tel" autocomplete="tel"')}
+      ${field('Họ và tên chủ trọ', 'ownerName', s.ownerName || '')}
+      ${field('Địa chỉ thường trú', 'ownerAddress', s.ownerAddress || '')}
+      ${field('Số điện thoại chủ trọ', 'ownerPhone', s.ownerPhone || '', 'inputmode="tel"')}
     </div>
+    <div class="template-upload">
+      <label class="btn soft">Tải lên file hợp đồng (.docx)<input type="file" id="contract-template-file" accept=".docx" hidden></label>
+      <button type="button" class="btn ghost" id="download-template-standard">Tải file Word mẫu chuẩn</button>
+      <span class="muted small" id="template-status">${s.contractTemplateName ? `Đã tải: ${esc(s.contractTemplateName)}` : 'Chưa tải file mẫu, dùng mẫu mặc định.'}</span>
+    </div>
+  </article>
+  <article class="card"><h2>Đơn giá & Chuyển khoản</h2>
     <div class="money-grid">
       ${field('Đơn giá điện', 'defaultElectricPrice', s.defaultElectricPrice ?? 3500, 'required', 'number')}
       ${field('Đơn giá nước', 'defaultWaterPrice', s.defaultWaterPrice ?? 15000, 'required', 'number')}
@@ -580,14 +604,14 @@ function adminSettings() {
       ${field('Phí dịch vụ', 'defaultServiceFee', s.defaultServiceFee ?? 100000, 'required', 'number')}
     </div>
   </article>
-  <div class="bank-print-grid">
-  <article class="card"><h2>Ngân hàng nhận chuyển khoản</h2>
-    <div class="form-grid one">
+    <h3>Thông tin chuyển khoản ngân hàng</h3>
+    <div class="form-grid">
       ${selectField('Ngân hàng', 'bankName', [['', '— Chọn ngân hàng —'], ...BANKS.map(([name]) => [name, name])], s.bankName || '')}
       ${field('Số tài khoản', 'bankAccount', s.bankAccount || '', 'inputmode="numeric"')}
       ${field('Tên chủ tài khoản', 'accountHolder', s.accountHolder || '')}
-    </div></article>
-  <article class="card"><h2>Cài đặt in ấn — Máy in nhiệt K80</h2>
+    </div>
+  </article>
+  <article class="card"><h2>Cài đặt in ấn</h2>
     <div class="form-grid one">
       ${field('Tiêu đề phiếu in', 'printTitle', s.printTitle || 'PHIẾU THU TIỀN PHÒNG')}
       ${field('Lời cảm ơn / ghi chú cuối phiếu', 'printFooter', s.printFooter || 'Cảm ơn quý khách!')}
@@ -595,7 +619,6 @@ function adminSettings() {
       <label class="check-row"><input type="checkbox" name="printQr" ${s.printQr === false ? '' : 'checked'}> In mã VietQR trên phiếu</label>
       <button type="button" class="btn" id="preview-k80">Xem mẫu hóa đơn</button>
     </div></article>
-  </div>
     <button class="btn primary" type="submit">Lưu cài đặt</button>
     ${vietQrUrl(s, 0, 'KOMATI RENT') ? `<div class="qr-box"><img alt="VietQR mẫu" src="${esc(vietQrUrl(s, 0, 'KOMATI RENT'))}"><span>${esc(s.bankName || '')} · ${esc(s.bankAccount || '')}<br>${esc(s.accountHolder || '')}</span></div>` : '<p class="muted small">Chọn ngân hàng + nhập số tài khoản để hóa đơn tự hiện mã VietQR đúng số tiền.</p>'}
   </article></form>
@@ -1481,6 +1504,15 @@ document.addEventListener('click', async (event) => {
     }
     if (action === 'contract-liquidate') contractLiquidateForm(state.contracts.find((c) => c.id === id));
     if (action === 'account-add') accountForm();
+    if (action === 'member-add') memberAddForm();
+    if (action === 'expense-edit') expenseForm();
+    if (action === 'my-password') { openModal(`<h2>Đổi mật khẩu</h2>${PASSWORD_GUIDE}<form id="my-password-form"><div class="form-grid one">
+      ${field('Mật khẩu cũ', 'currentPassword', '', 'required autocomplete="current-password"', 'password')}
+      ${field('Mật khẩu mới', 'password', '', 'required minlength="8" autocomplete="new-password"', 'password')}
+      ${field('Nhập lại mật khẩu mới', 'confirm', '', 'required minlength="8" autocomplete="new-password"', 'password')}
+      </div><div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
+      <button class="btn primary" type="submit">Đổi mật khẩu</button></div></form>`);
+      $('#my-password-form').addEventListener('submit', (e) => changePassword(e, false)); }
     if (action === 'meter-entry') meterEntryForm();
     if (action === 'invoice-detail') invoiceDetailModal(state.invoices.find((i) => i.id === id), true);
     if (action === 'invoice-detail-tenant') invoiceDetailModal(state.invoices.find((i) => i.id === id), false);
@@ -1585,7 +1617,7 @@ document.addEventListener('submit', async (event) => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(event.target));
   await applyWrites([{ collection: 'settings', id: 'general', data: {
-    houseName: data.houseName.trim(), address: data.address.trim(), phone: (data.phone || '').trim(),
+    houseName: data.houseName.trim(), ownerName: (data.ownerName || '').trim(), ownerAddress: (data.ownerAddress || '').trim(), ownerPhone: (data.ownerPhone || '').trim(), address: data.address.trim(), phone: (data.phone || '').trim(),
     defaultElectricPrice: parseMoney(data.defaultElectricPrice), defaultWaterPrice: parseMoney(data.defaultWaterPrice),
     defaultServiceFee: parseMoney(data.defaultServiceFee), garbageFee: parseMoney(data.garbageFee),
     wifiFee: parseMoney(data.wifiFee),
@@ -1597,6 +1629,415 @@ document.addEventListener('submit', async (event) => {
   } }]);
   render(); toast('Đã lưu cài đặt.');
 });
+
+/* ---------------- v15 ---------------- */
+const roomNum = (code) => String(code || '').replace(/^P\.?\s*/i, '');
+function adminDashboardV15() {
+  const total = state.rooms.length;
+  const occupied = state.rooms.filter((r) => r.status === 'occupied').length;
+  const vacantRooms = state.rooms.filter((r) => r.status === 'vacant');
+  const occupancy = total ? Math.round((occupied / total) * 100) : 0;
+  const occupants = state.occupants.filter((o) => o.status === 'active').length;
+  const expiring = expiringContracts(state.contracts, 30);
+  const openTickets = state.maintenanceTickets.filter((t) => t.status !== 'done');
+  const ticketByRoom = {};
+  openTickets.forEach((t) => { const c = roomNum(roomById(t.roomId)?.code || t.roomId); ticketByRoom[c] = (ticketByRoom[c] || 0) + 1; });
+  const debtInvoices = state.invoices.filter((i) => invoiceDebt(i) > 0);
+  const debt = debtInvoices.reduce((s, i) => s + invoiceDebt(i), 0);
+  const debtRooms = [...new Set(debtInvoices.map((i) => roomNum(roomById(i.roomId)?.code || i.roomId)))];
+  const year = state.dashYear || new Date().getFullYear();
+  const years = [...new Set([new Date().getFullYear(), ...state.invoices.map((i) => Number(String(i.period).slice(0, 4))).filter(Boolean)])].sort();
+  const months = Array.from({ length: 12 }, (_, m) => {
+    const period = `${year}-${String(m + 1).padStart(2, '0')}`;
+    return { m: m + 1,
+      billed: state.invoices.filter((i) => i.period === period).reduce((s, i) => s + Number(i.total || 0), 0),
+      collected: state.payments.filter((x) => String(x.paidAt || '').slice(0, 7) === period).reduce((s, x) => s + Number(x.amount || 0), 0) };
+  });
+  const maxRev = Math.max(1, ...months.map((x) => Math.max(x.billed, x.collected)));
+  const cur = state.invoices.filter((i) => i.period === currentPeriod());
+  const active = state.contracts.filter((c) => c.status === 'active');
+  const sumInv = (k) => cur.reduce((s, i) => s + Number(i[k] || 0), 0);
+  const expected = {
+    rent: active.reduce((s, c) => s + Number(c.rent || 0), 0),
+    wifi: active.reduce((s, c) => s + Number(c.wifiFee ?? state.settings.wifiFee ?? 0), 0),
+    garbage: active.reduce((s, c) => s + Number(c.cleaningFee ?? state.settings.garbageFee ?? 0), 0),
+    service: active.reduce((s, c) => s + Number(c.monthlyServiceFee ?? state.settings.defaultServiceFee ?? 0), 0),
+  };
+  const shareRows = [
+    ['Tiền phòng', Math.max(sumInv('rent'), expected.rent), '#0f766e'],
+    ['Điện', sumInv('electricAmount'), '#f59e0b'],
+    ['Nước', sumInv('waterAmount'), '#175cd3'],
+    ['Wifi', Math.max(sumInv('wifiFee'), expected.wifi), '#7c3aed'],
+    ['Vệ sinh', Math.max(sumInv('garbageFee'), expected.garbage), '#0891b2'],
+    ['Dịch vụ', Math.max(sumInv('serviceFee'), expected.service), '#db2777'],
+    ['Thu khác', sumInv('otherFee'), '#64748b'],
+  ].filter(([, v]) => v > 0);
+  const shareTot = Math.max(1, shareRows.reduce((s, [, v]) => s + v, 0));
+  const exp = state.monthlyExpenses.find((e) => e.id === currentPeriod() || e.period === currentPeriod()) || {};
+  const thu = { rent: Math.max(sumInv('rent'), expected.rent), electric: sumInv('electricAmount'), water: sumInv('waterAmount'),
+    wifi: Math.max(sumInv('wifiFee'), expected.wifi), garbage: Math.max(sumInv('garbageFee'), expected.garbage),
+    other: sumInv('otherFee') + Math.max(sumInv('serviceFee'), expected.service) };
+  const chiKeys = [['Thuế', 'tax'], ['Điện', 'electric'], ['Nước', 'water'], ['Wifi', 'wifi'], ['Phí VSMT', 'vsmt'], ['Khấu hao tài sản', 'depreciation']];
+  const thuRows = [['Tiền phòng', thu.rent], ['Điện', thu.electric], ['Nước', thu.water], ['Wifi', thu.wifi], ['Tiền vệ sinh', thu.garbage], ['Thu khác', thu.other]];
+  const thuTot = thuRows.reduce((s, [, v]) => s + v, 0);
+  const chiTot = chiKeys.reduce((s, [, k]) => s + Number(exp[k] || 0), 0);
+  const isOwner = state.profile.role === 'admin';
+  return `
+  ${expiring.length ? `<div class="alert warn"><strong>⚠ ${expiring.length} hợp đồng sắp hết hạn trong 30 ngày tới.</strong>
+    ${expiring.map((c) => `<div>Phòng <b>${esc(roomById(c.roomId)?.code || c.roomId)}</b> · ${esc(c.representativeName || '')} · hết hạn ${dateText(c.endDate)} (còn ${daysUntil(c.endDate)} ngày)</div>`).join('')}
+  </div>` : '<div class="alert info">Không có hợp đồng nào hết hạn trong 30 ngày tới.</div>'}
+  <section class="kpis kpis-5">
+    <article class="card kpi"><div class="label">Tổng số phòng</div><div class="value">${total}</div><div class="sub">${occupied} phòng thuê, đạt ${occupancy}%</div></article>
+    <article class="card kpi"><div class="label">Người đang ở</div><div class="value">${occupants}</div><div class="sub">Trên ${occupied} phòng đang thuê</div></article>
+    <article class="card kpi"><div class="label">Phiếu báo sửa chữa</div><div class="value">${openTickets.length} phiếu</div><div class="sub">${Object.entries(ticketByRoom).map(([c, n]) => `${esc(c)} (${n})`).join(', ') || 'Không có phiếu chờ'}</div></article>
+    <article class="card kpi"><div class="label">Công nợ</div><div class="value">${money(debt)}</div><div class="sub">${debtRooms.length ? `Phòng ${debtRooms.map(esc).join(', ')}` : 'Không có phòng nợ'}</div></article>
+    <article class="card kpi"><div class="label">Phòng trống</div><div class="value">${vacantRooms.length}</div>
+      <div class="vacant-list">${vacantRooms.length ? vacantRooms.map((r) => `<div><b>${esc(r.code)}</b> · ${money(r.baseRent)}<div class="muted small">${esc(r.area || '—')} m² · tối đa ${esc(r.maxOccupants || '—')} người</div></div>`).join('') : '<div class="sub">Không có phòng trống</div>'}</div></article>
+  </section>
+  <section class="grid-2">
+    <article class="card"><div class="section-head"><h2>Doanh thu 12 tháng</h2>
+      <select class="input year-select" id="dash-year">${years.map((y) => `<option value="${y}" ${y === year ? 'selected' : ''}>Năm ${y}</option>`).join('')}</select></div>
+      <div class="chart chart-12">${months.map((x) => `<div class="chart-col"><div class="chart-bars">
+        <div class="bar billed" style="height:${Math.round(x.billed / maxRev * 120)}px" title="Hóa đơn ${money(x.billed)}"></div>
+        <div class="bar collected" style="height:${Math.round(x.collected / maxRev * 120)}px" title="Đã thu ${money(x.collected)}"></div></div>
+        <span class="month-full">Tháng ${x.m}</span><span class="month-short">T${x.m}</span></div>`).join('')}</div>
+      <div class="muted small">Cột nhạt: tổng hóa đơn · Cột đậm: tiền đã thu.</div></article>
+    <article class="card"><h2>Tỷ trọng trong ${periodLabel(currentPeriod())}</h2>
+      ${shareRows.length ? shareRows.map(([n, v, c]) => `<div class="share"><span>${n}</span><div class="progress"><div style="width:${Math.round(v / shareTot * 100)}%;background:${c}"></div></div><b>${money(v)} (${Math.round(v / shareTot * 100)}%)</b></div>`).join('') : '<div class="muted small">Chưa có số liệu tháng này.</div>'}
+    </article>
+  </section>
+  <article class="card"><div class="section-head"><h2>Chi phí ${periodLabel(currentPeriod())}</h2>
+    ${isOwner ? '<button class="btn soft" data-action="expense-edit">Nhập chi phí tháng</button>' : ''}</div>
+    <div class="thu-chi">
+      <div class="tc-head">THU</div><div class="tc-head">CHI</div>
+      ${thuRows.map(([n, v], idx) => `<div class="tc-row"><span>${n}</span><b>${money(v)}</b></div>
+        <div class="tc-row"><span>${chiKeys[idx][0]}</span><b>${money(Number(exp[chiKeys[idx][1]] || 0))}</b></div>`).join('')}
+      <div class="tc-row tc-total"><span>Tổng</span><b>${money(thuTot)}</b></div>
+      <div class="tc-row tc-total"><span>Tổng</span><b>${money(chiTot)}</b></div>
+    </div>
+    <div class="muted small">Chênh lệch (Thu - Chi): <b>${money(thuTot - chiTot)}</b></div>
+  </article>`;
+}
+function expenseForm() {
+  const period = currentPeriod();
+  const exp = state.monthlyExpenses.find((e) => e.id === period) || {};
+  const fields = [['Thuế', 'tax'], ['Điện', 'electric'], ['Nước', 'water'], ['Wifi', 'wifi'], ['Phí VSMT', 'vsmt'], ['Khấu hao tài sản', 'depreciation']];
+  openModal(`<h2>Nhập chi phí ${periodLabel(period)}</h2>
+  <form id="expense-form"><div class="form-grid">
+  ${fields.map(([label, name]) => field(label, name, exp[name] || 0, 'required', 'number')).join('')}
+  </div><div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
+  <button class="btn primary" type="submit">Lưu chi phí</button></div></form>`);
+  $('#expense-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(event.currentTarget));
+    const payload = { period };
+    fields.forEach(([, name]) => { payload[name] = parseMoney(data[name]); });
+    await applyWrites([{ collection: 'monthlyExpenses', id: period, data: payload }]);
+    closeModal(); render(); toast('Đã lưu chi phí tháng.');
+  });
+}
+
+const stripAccents = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
+function adminMembers() {
+  const isOwner = state.profile.role === 'admin';
+  const kw = stripAccents(state.memberSearch || '').toLowerCase();
+  let rows = state.occupants.filter((o) => state.memberFilter === 'all' ? true : o.status === 'active');
+  if (kw) rows = rows.filter((o) => stripAccents(`${o.fullName} ${roomById(o.roomId)?.code || ''} ${o.phone || ''} ${o.cccdMasked || ''}`).toLowerCase().includes(kw));
+  const sort = state.memberSort || 'az';
+  rows = [...rows].sort((a, b) => sort === 'new' ? String(b.moveInDate || b.createdAt || '').localeCompare(String(a.moveInDate || a.createdAt || ''))
+    : sort === 'old' ? String(a.moveInDate || a.createdAt || '').localeCompare(String(b.moveInDate || b.createdAt || ''))
+    : sort === 'room' ? String(roomById(a.roomId)?.code || '').localeCompare(String(roomById(b.roomId)?.code || ''), 'vi', { numeric: true })
+    : String(a.fullName).localeCompare(String(b.fullName), 'vi'));
+  const managers = state.users.filter((u) => u.role === 'manager');
+  const ended = state.contracts.filter((c) => c.status === 'ended');
+  const accountOf = (o) => state.users.find((u) => u.role === 'tenant' && u.roomId === o.roomId && stripAccents(u.displayName || '').toLowerCase() === stripAccents(o.fullName).toLowerCase())
+    || state.users.find((u) => u.role === 'tenant' && u.roomId === o.roomId);
+  return `
+  <div class="toolbar member-toolbar">
+    <input class="input" id="member-search" placeholder="Tìm họ tên, số phòng, SĐT, CCCD…" value="${esc(state.memberSearch || '')}">
+    <select class="input" id="member-sort">
+      ${[['az', 'A → Z'], ['new', 'Mới nhất'], ['old', 'Cũ nhất'], ['room', 'Số phòng']].map(([v, l]) => `<option value="${v}" ${sort === v ? 'selected' : ''}>${l}</option>`).join('')}
+    </select>
+    <select class="input" id="member-filter">
+      ${[['active', 'Đang ở'], ['all', 'Tất cả'], ['managers', 'Quản lý'], ['ended', 'Hợp đồng đã thanh lý']].map(([v, l]) => `<option value="${v}" ${state.memberFilter === v ? 'selected' : ''}>${l}</option>`).join('')}
+    </select>
+    <span class="spacer"></span>
+    ${isOwner ? '<button class="btn primary" data-action="member-add">+ Thêm người ở</button>' : '<button class="btn soft" data-action="my-password">Đổi mật khẩu của tôi</button>'}
+  </div>
+  ${state.memberFilter === 'managers' ? (managers.length ? `<div class="table-wrap"><table><thead><tr><th>Họ tên</th><th>Tên đăng nhập</th><th>Trạng thái</th><th></th></tr></thead><tbody>
+    ${managers.map((u) => `<tr><td><b>${esc(u.displayName || '')}</b><div class="muted small">${esc(u.phone || '')}</div></td><td>${esc(u.username || '')}</td>
+    <td><span class="badge ${u.status === 'locked' ? 'red' : ''}">${u.status === 'locked' ? 'Đã khóa' : 'Hoạt động'}</span></td>
+    <td>${isOwner ? `<button class="btn ghost" data-action="account-reset" data-id="${u.id}">Đặt lại mật khẩu</button>
+    <button class="btn ${u.status === 'locked' ? 'soft' : 'warn'}" data-action="account-toggle" data-id="${u.id}">${u.status === 'locked' ? 'Mở khóa' : 'Khóa'}</button>
+    <button class="btn danger" data-action="account-delete" data-id="${u.id}">Xóa</button>` : ''}</td></tr>`).join('')}
+    </tbody></table></div>` : '<div class="empty">Chưa có tài khoản Quản lý.</div>')
+  : state.memberFilter === 'ended' ? (ended.length ? `<div class="table-wrap"><table><thead><tr><th>Phòng</th><th>Người đại diện</th><th>Thời hạn</th><th></th></tr></thead><tbody>
+    ${ended.map((c) => `<tr><td><b>${esc(roomById(c.roomId)?.code || '')}</b></td><td>${esc(c.representativeName || '')}</td>
+    <td>${dateText(c.startDate)} → ${dateText(c.endDate)}</td>
+    <td><button class="btn soft" data-action="contract-view" data-id="${c.id}">Xem hợp đồng</button></td></tr>`).join('')}
+    </tbody></table></div>` : '<div class="empty">Chưa có hợp đồng đã thanh lý.</div>')
+  : rows.length ? `<div class="table-wrap"><table><thead><tr><th>Họ tên</th><th>Phòng</th><th>Liên hệ</th><th>Tài khoản</th><th>Hợp đồng</th><th></th></tr></thead><tbody>
+    ${rows.map((o) => { const acc = accountOf(o); const contract = state.contracts.find((c) => c.id === o.contractId) || activeContractForRoom(o.roomId);
+      return `<tr><td><b>${esc(o.fullName)}</b>${o.isRepresentative ? ' <span class="badge">Đại diện</span>' : ''}
+      <div class="muted small">Vào ở ${dateText(o.moveInDate)}${o.status !== 'active' ? ' · Đã chuyển đi' : ''}</div></td>
+      <td>${esc(roomById(o.roomId)?.code || o.roomId)}</td>
+      <td>${esc(o.phone || '')}<div class="muted small">CCCD ${esc(o.cccdMasked || '—')}</div></td>
+      <td>${acc ? `${esc(acc.username || '')}<div class="muted small">${acc.status === 'locked' ? 'Đã khóa' : 'Hoạt động'}${acc.mustChangePassword ? ' · chưa đổi mật khẩu đầu' : ''}</div>` : '<span class="muted">Chưa cấp</span>'}</td>
+      <td>${contract ? `Đến ${dateText(contract.endDate)}` : '—'}</td>
+      <td class="member-actions">
+      ${contract ? `<button class="btn soft" data-action="contract-view" data-id="${contract.id}">Hợp đồng</button>` : ''}
+      ${isOwner && acc ? `<button class="btn ghost" data-action="account-reset" data-id="${acc.id}">Đặt lại MK</button>
+      <button class="btn ${acc.status === 'locked' ? 'soft' : 'warn'}" data-action="account-toggle" data-id="${acc.id}">${acc.status === 'locked' ? 'Mở khóa' : 'Khóa'}</button>` : ''}
+      <button class="btn ghost" data-action="occupant-edit" data-id="${o.id}">Sửa</button>
+      ${o.status === 'active' ? `<button class="btn danger" data-action="occupant-moveout" data-id="${o.id}">Chuyển đi</button>` : ''}
+      </td></tr>`; }).join('')}
+    </tbody></table></div>` : '<div class="empty">Chưa có thành viên phù hợp.</div>'}`;
+}
+let vnAdminCache = null;
+async function loadVnAdmin() {
+  if (vnAdminCache) return vnAdminCache;
+  const res = await fetch('data/vn-admin.json');
+  vnAdminCache = await res.json();
+  return vnAdminCache;
+}
+async function memberAddForm() {
+  const provinces = await loadVnAdmin().catch(() => []);
+  const vacant = state.rooms.filter((r) => r.status === 'vacant');
+  const occupied = state.rooms.filter((r) => r.status === 'occupied');
+  openModal(`<h2>Thêm người mới, cấp tài khoản</h2>
+  <form id="member-form"><div class="form-grid">
+    <div class="field"><label>Phòng</label><select class="input" name="roomId">
+      <option value="">— Chọn phòng —</option>
+      ${vacant.map((r) => `<option value="${r.id}">${esc(r.code)} (trống)</option>`).join('')}
+      ${occupied.map((r) => `<option value="${r.id}">${esc(r.code)} (ở ghép)</option>`).join('')}
+    </select></div>
+    ${field('Họ và Tên', 'fullName', '', 'required')}
+    ${field('Số điện thoại', 'phone', '', 'required inputmode="tel"')}
+    ${field('Số CCCD', 'cccd', '', 'inputmode="numeric"')}
+    <div class="field full"><label>Địa chỉ</label><div class="address-grid">
+      <input class="input" name="street" placeholder="Số nhà và tên đường">
+      <select class="input" name="province" id="member-province"><option value="">Tỉnh / Thành phố</option>
+      ${provinces.map((p) => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('')}</select>
+      <select class="input" name="ward" id="member-ward"><option value="">Xã / Phường</option></select>
+    </div></div>
+    ${field('Ngày vào ở', 'moveInDate', todayIso(), 'required', 'date')}
+    <div class="field"><label>Vai trò</label><select class="input" name="role" required>
+      <option value="">— Chọn vai trò —</option><option value="tenant">Người thuê</option><option value="manager">Quản lý</option>
+    </select></div>
+    ${field('Tên đăng nhập', 'username', '', 'required pattern="[A-Za-z0-9._-]+"')}
+    ${field('Mật khẩu', 'password', 'Ko12345@', 'required minlength="8" autocomplete="new-password"', 'password')}
+  </div>
+  <div class="modal-actions">
+    <button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
+    <button type="button" class="btn soft" id="member-save-only">Lưu</button>
+    <button type="button" class="btn primary" id="member-sign">Ký hợp đồng mới</button>
+  </div></form>`, true);
+  const form = $('#member-form');
+  $('#member-province').addEventListener('change', (e) => {
+    const p = provinces.find((x) => x.name === e.target.value);
+    $('#member-ward').innerHTML = '<option value="">Xã / Phường</option>' + (p ? p.wards.map((w) => `<option value="${esc(w)}">${esc(w)}</option>`).join('') : '');
+  });
+  const autoUser = () => {
+    const name = form.fullName.value.trim().split(/\s+/).pop() || '';
+    const digits = form.phone.value.replace(/\D/g, '');
+    if (name && digits.length >= 3 && !form.username.dataset.edited) {
+      form.username.value = stripAccents(name) + digits.slice(-3);
+    }
+  };
+  form.fullName.addEventListener('input', autoUser);
+  form.phone.addEventListener('input', autoUser);
+  form.username.addEventListener('input', () => { form.username.dataset.edited = '1'; });
+  const collect = () => {
+    const d = Object.fromEntries(new FormData(form));
+    if (!d.fullName?.trim() || !d.phone?.trim()) { toast('Vui lòng nhập Họ và Tên và Số điện thoại.', 'error'); return null; }
+    if (!d.role) { toast('Vui lòng chọn Vai trò.', 'error'); return null; }
+    if (d.role === 'tenant' && !d.roomId) { toast('Người thuê bắt buộc chọn Phòng.', 'error'); return null; }
+    const pwErr = strongPasswordError(d.password || '');
+    if (pwErr) { toast(pwErr, 'error'); return null; }
+    d.address = [d.street, d.ward, d.province].filter(Boolean).join(', ');
+    return d;
+  };
+  $('#member-save-only').addEventListener('click', async () => {
+    const d = collect(); if (!d) return;
+    try { await saveMember(d, null); closeModal(); render(); toast('Đã thêm thành viên và cấp tài khoản.'); }
+    catch (e) { toast(e.message || 'Chưa lưu được.', 'error'); }
+  });
+  $('#member-sign').addEventListener('click', () => {
+    const d = collect(); if (!d) return;
+    if (d.role === 'manager') return toast('Quản lý không ký hợp đồng thuê phòng. Bấm Lưu để cấp tài khoản.', 'error');
+    contractSignPreview(d);
+  });
+}
+async function saveMember(d, contractData) {
+  const now = new Date().toISOString();
+  let contractId = null;
+  if (contractData) {
+    contractId = uid();
+    const occupantId = uid();
+    await applyWrites([
+      { collection: 'contracts', id: contractId, data: { ...contractData, roomId: d.roomId,
+        representativeName: d.fullName.trim(), representativePhone: d.phone.trim(),
+        status: 'active', createdAt: now, createdBy: state.profile.id, updatedBy: state.profile.id } },
+      { collection: 'occupants', id: occupantId, data: { roomId: d.roomId, contractId, fullName: d.fullName.trim(),
+        phone: d.phone.trim(), cccdMasked: maskCccd(d.cccd), address: d.address || '',
+        moveInDate: d.moveInDate, moveOutDate: null, isRepresentative: true, status: 'active', createdAt: now } },
+      { collection: 'rooms', id: d.roomId, data: { status: 'occupied', currentContractId: contractId, updatedBy: state.profile.id } },
+    ]);
+  } else if (d.role === 'tenant' && d.roomId) {
+    await applyWrites([{ collection: 'occupants', id: uid(), data: { roomId: d.roomId, contractId: activeContractForRoom(d.roomId)?.id || null,
+      fullName: d.fullName.trim(), phone: d.phone.trim(), cccdMasked: maskCccd(d.cccd), address: d.address || '',
+      moveInDate: d.moveInDate, moveOutDate: null, isRepresentative: false, status: 'active', createdAt: now } }]);
+  }
+  await callFunction('createTenantAccount', { username: d.username.trim(), password: d.password,
+    displayName: d.fullName.trim(), phone: d.phone.trim(), role: d.role,
+    roomId: d.role === 'manager' ? null : d.roomId, contractId });
+  return contractId;
+}
+async function contractTemplateText(values) {
+  try {
+    const ref = state.fb.ref(state.fb.storage, 'templates/contract.docx');
+    const url = await state.fb.getDownloadURL(ref);
+    const buf = await (await fetch(url)).arrayBuffer();
+    const text = await docxToText(buf);
+    if (text.trim()) return fillPlaceholders(text, values);
+  } catch (e) { /* chưa tải mẫu */ }
+  return null;
+}
+function fillPlaceholders(text, values) {
+  return Object.entries(values).reduce((out, [k, v]) => out.split(`{{${k}}}`).join(String(v ?? '')), text);
+}
+async function docxToText(buf) {
+  const view = new DataView(buf);
+  let eocd = -1;
+  for (let i = buf.byteLength - 22; i >= 0; i -= 1) { if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; } }
+  if (eocd < 0) return '';
+  const count = view.getUint16(eocd + 10, true);
+  let offset = view.getUint32(eocd + 16, true);
+  const decoder = new TextDecoder();
+  for (let n = 0; n < count; n += 1) {
+    const method = view.getUint16(offset + 10, true);
+    const compSize = view.getUint32(offset + 20, true);
+    const nameLen = view.getUint16(offset + 28, true);
+    const extraLen = view.getUint16(offset + 30, true);
+    const commentLen = view.getUint16(offset + 32, true);
+    const localOffset = view.getUint32(offset + 42, true);
+    const name = decoder.decode(new Uint8Array(buf, offset + 46, nameLen));
+    if (name === 'word/document.xml') {
+      const lNameLen = view.getUint16(localOffset + 26, true);
+      const lExtraLen = view.getUint16(localOffset + 28, true);
+      const start = localOffset + 30 + lNameLen + lExtraLen;
+      const comp = new Uint8Array(buf, start, compSize);
+      let xml;
+      if (method === 0) xml = decoder.decode(comp);
+      else {
+        const stream = new Blob([comp]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+        xml = await new Response(stream).text();
+      }
+      return xml.replace(/<w:p[ >][\s\S]*?<\/w:p>/g, (p) => `${[...p.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map((m) => m[1]).join('')}\n`)
+        .replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+    }
+    offset += 46 + nameLen + extraLen + commentLen;
+  }
+  return '';
+}
+async function contractSignPreview(d) {
+  const room = roomById(d.roomId);
+  const s = state.settings;
+  const start = d.moveInDate || todayIso();
+  const values = { TEN_CHU_TRO: s.ownerName || '', DIA_CHI_CHU_TRO: s.ownerAddress || s.address || '',
+    SDT_CHU_TRO: s.ownerPhone || s.phone || '', TEN_NGUOI_THUE: d.fullName, SDT_NGUOI_THUE: d.phone,
+    CCCD_NGUOI_THUE: d.cccd || '', DIA_CHI_NGUOI_THUE: d.address || '', SO_PHONG: room?.code || '',
+    GIA_PHONG: money(room?.baseRent || 0), TIEN_COC: money(room?.baseRent || 0),
+    NGAY_BAT_DAU: dateText(start), NGAY_KET_THUC: dateText(addYearsIso(start, 1)) };
+  const custom = await contractTemplateText(values);
+  const body = custom || contractLines({ roomId: d.roomId, representativeName: d.fullName, representativePhone: d.phone,
+    startDate: start, endDate: addYearsIso(start, 1), rent: room?.baseRent || 0, deposit: room?.baseRent || 0,
+    electricPrice: s.defaultElectricPrice ?? 3500, waterPrice: s.defaultWaterPrice ?? 15000,
+    cleaningFee: s.garbageFee ?? 0, wifiFee: s.wifiFee ?? 0, monthlyServiceFee: s.defaultServiceFee ?? 0, otherFee: 0 }).join('\n');
+  openModal(`<h2>Ký hợp đồng mới — ${esc(room?.code || '')}</h2>
+  <form id="sign-preview-form"><div class="form-grid">
+    ${field('Giá phòng', 'rent', room?.baseRent || 0, 'required', 'number')}
+    ${field('Tiền cọc', 'deposit', room?.baseRent || 0, 'required', 'number')}
+    ${field('Chỉ số điện ban đầu', 'initialElectricReading', 0, 'required min="0" step="0.01"', 'number')}
+    ${field('Chỉ số nước ban đầu', 'initialWaterReading', 0, 'required min="0" step="0.01"', 'number')}
+    ${field('Ngày bắt đầu', 'startDate', start, 'required', 'date')}
+    ${field('Ngày kết thúc', 'endDate', addYearsIso(start, 1), 'required', 'date')}
+  </div>
+  <pre class="contract-preview">${esc(body)}</pre>
+  <div class="agree-row">
+    <label class="check-row"><input type="checkbox" id="agree-a"> Đồng ý Bên A</label>
+    <label class="check-row"><input type="checkbox" id="agree-b"> Đồng ý Bên B</label>
+  </div>
+  <div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
+  <button class="btn primary" type="submit" id="sign-save" disabled>Lưu</button></div></form>`, true);
+  const updateBtn = () => { $('#sign-save').disabled = !($('#agree-a').checked && $('#agree-b').checked); };
+  $('#agree-a').addEventListener('change', updateBtn);
+  $('#agree-b').addEventListener('change', updateBtn);
+  $('#sign-preview-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const f = Object.fromEntries(new FormData(event.currentTarget));
+    try {
+      const contractId = await saveMember(d, { startDate: f.startDate, endDate: f.endDate,
+        rent: parseMoney(f.rent), deposit: parseMoney(f.deposit),
+        electricPrice: Number(s.defaultElectricPrice ?? 3500), waterPrice: Number(s.defaultWaterPrice ?? 15000),
+        monthlyServiceFee: Number(s.defaultServiceFee ?? 0), cleaningFee: Number(s.garbageFee ?? 0),
+        wifiFee: Number(s.wifiFee ?? 0), otherFee: 0,
+        initialElectricReading: Number(f.initialElectricReading), initialWaterReading: Number(f.initialWaterReading) });
+      const contract = state.contracts.find((c) => c.id === contractId);
+      openModal(`<h2>Đã ký hợp đồng ${esc(room?.code || '')}</h2>
+      <p class="muted">Đã lưu hợp đồng, tạo tài khoản ${esc(d.username)} và chuyển phòng sang Đang thuê.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn soft" id="sign-print">In A4</button>
+        <button type="button" class="btn soft" id="sign-docx">Tải về (.docx)</button>
+        <button type="button" class="btn primary" data-action="close-modal">Đóng</button>
+      </div>`);
+      $('#sign-print').addEventListener('click', () => printHtml(`Hợp đồng phòng ${room?.code || ''}`,
+        contractLines(contract).slice(4).map((line) => `<p>${esc(line) || '&nbsp;'}</p>`).join('')));
+      $('#sign-docx').addEventListener('click', () => downloadContractDocx(contract));
+      render();
+    } catch (e) { toast(e.message || 'Chưa lưu được hợp đồng.', 'error'); }
+  });
+}
+
+async function uploadContractTemplate(event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  if (!file.name.toLowerCase().endsWith('.docx')) return toast('Chỉ nhận file .docx.', 'error');
+  try {
+    const ref = state.fb.ref(state.fb.storage, 'templates/contract.docx');
+    await state.fb.uploadBytes(ref, file, { contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+    await applyWrites([{ collection: 'settings', id: 'general', data: { contractTemplateName: file.name } }]);
+    render(); toast('Đã tải lên file hợp đồng mẫu.');
+  } catch (e) { toast(e.message || 'Chưa tải lên được file mẫu.', 'error'); }
+}
+function downloadStandardTemplate() {
+  const lines = [
+    'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', 'Độc lập - Tự do - Hạnh phúc', '',
+    'HỢP ĐỒNG THUÊ PHÒNG TRỌ', '',
+    'Bên A (Chủ trọ): {{TEN_CHU_TRO}}', 'Địa chỉ: {{DIA_CHI_CHU_TRO}}', 'Số điện thoại: {{SDT_CHU_TRO}}', '',
+    'Bên B (Người thuê): {{TEN_NGUOI_THUE}}', 'Số điện thoại: {{SDT_NGUOI_THUE}}',
+    'Số CCCD: {{CCCD_NGUOI_THUE}}', 'Địa chỉ: {{DIA_CHI_NGUOI_THUE}}', '',
+    'Phòng thuê: {{SO_PHONG}}', 'Giá phòng: {{GIA_PHONG}}/tháng', 'Tiền cọc: {{TIEN_COC}}',
+    'Thời hạn: từ {{NGAY_BAT_DAU}} đến {{NGAY_KET_THUC}}', '',
+    'Hai bên thỏa thuận ký hợp đồng với các điều khoản về giá thuê, tiền cọc, điện nước và trách nhiệm của mỗi bên.',
+  ];
+  downloadDocxLines(lines, 'hop-dong-mau-chuan.docx');
+}
+function downloadDocxLines(lines, filename) {
+  const escXml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const body = lines.map((l) => `<w:p><w:r><w:t xml:space="preserve">${escXml(l)}</w:t></w:r></w:p>`).join('');
+  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}</w:body></w:document>`;
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`;
+  const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`;
+  const blob = zipStore([
+    ['[Content_Types].xml', contentTypes],
+    ['_rels/.rels', rels],
+    ['word/document.xml', documentXml],
+  ]);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
 
 async function start() {
   if ('serviceWorker' in navigator) {
