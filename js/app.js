@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v12';
+const APP_VERSION = 'v13';
 
 const state = {
   fb: null,
@@ -525,7 +525,12 @@ function adminAccounts() {
 }
 
 function activityText(l) {
-  if (l.summary && !/^(invoice|payment|contract|tenantAccount|cleanup)\./.test(l.summary)) return l.summary;
+  const s = String(l.summary || '');
+  const legacyInvoice = s.match(/^Hóa đơn (\S+) kỳ (\d{4})-(\d{2}) tổng (\d+) đã thu (\d+)$/);
+  if (legacyInvoice) return `${l.actorName || 'Admin'} đã cập nhật hóa đơn tháng ${Number(legacyInvoice[3])}/${legacyInvoice[2]} — tổng ${money(Number(legacyInvoice[4]))}, đã thu ${money(Number(legacyInvoice[5]))}`;
+  const legacyContract = s.match(/^Hợp đồng \S+ phòng (\S+) trạng thái (\w+)$/);
+  if (legacyContract) return `${l.actorName || 'Admin'} đã ${legacyContract[2] === 'ended' ? 'thanh lý' : 'cập nhật'} hợp đồng`;
+  if (s && !/^(invoice|payment|contract|tenantAccount|cleanup)\./.test(s)) return s;
   const map = { 'invoice.create': 'đã tạo hóa đơn', 'invoice.update': 'đã cập nhật hóa đơn', 'invoice.delete': 'đã xóa hóa đơn',
     'payment.create': 'đã thu tiền', 'payment.update': 'đã sửa giao dịch thu', 'payment.delete': 'đã xóa giao dịch thu',
     'contract.create': 'đã ký hợp đồng', 'contract.update': 'đã cập nhật hợp đồng', 'contract.liquidate': 'đã thanh lý hợp đồng',

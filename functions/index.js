@@ -62,7 +62,7 @@ async function writeAudit(actorUid, action, targetId, summary) {
     action,
     targetType: 'users',
     targetId,
-    summary,
+    summary: summary.startsWith(actor.actorName) ? summary : `${actor.actorName} ${summary}`,
     createdAt: FieldValue.serverTimestamp(),
   });
 }
