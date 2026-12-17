@@ -1282,6 +1282,7 @@ function roomDetail(room) {
   <div class="modal-actions">
     ${contract ? `<button class="btn soft" data-action="occupant-add" data-room="${room.id}">+ Thêm người ở</button>
     <button class="btn warn" data-action="contract-liquidate" data-id="${contract.id}">Thanh lý hợp đồng</button>` : ''}
+    ${!contract && state.profile.role === 'admin' ? `<button class="btn danger" data-action="room-delete" data-id="${room.id}">Xóa phòng</button>` : ''}
     <button class="btn ghost" data-action="close-modal">Đóng</button>
   </div>`);
 }
@@ -1511,6 +1512,14 @@ document.addEventListener('click', async (event) => {
     }
     if (action === 'room-filter') { state.roomFilter = filter; render(); }
     if (action === 'room-add') roomForm();
+    if (action === 'room-delete') {
+      const room = roomById(id);
+      if (activeContractForRoom(id)) return toast('Phòng đang có hợp đồng, hãy thanh lý trước khi xóa.', 'error');
+      confirmModal('Xóa phòng', `Xóa phòng ${room?.code || ''}? Hợp đồng/hóa đơn cũ liên quan vẫn giữ trong lịch sử.`, 'Xóa phòng', async () => {
+        await applyWrites([{ collection: 'rooms', id, type: 'delete' }]);
+        closeModal(); render(); toast('Đã xóa phòng.');
+      });
+    }
     if (action === 'room-edit') roomForm(roomById(id));
     if (action === 'room-detail') roomDetail(roomById(id));
     if (action === 'occupant-add') occupantForm({}, room || '');
@@ -2061,7 +2070,7 @@ async function contractSignPreview(d) {
     GIA_PHONG: money(room?.baseRent || 0), TIEN_COC: money(room?.baseRent || 0),
     NGAY_BAT_DAU: dateText(start), NGAY_KET_THUC: dateText(addYearsIso(start, 1)) };
   const custom = await contractTemplateText(values);
-  const body = custom || contractLines({ roomId: d.roomId, representativeName: d.fullName, representativePhone: d.phone,
+  const body = custom || contractLines({ roomId: d.roomId, representativeName: d.fullName, representativePhone: d.phone, representativeCccd: d.cccd || '',
     startDate: start, endDate: addYearsIso(start, 1), rent: room?.baseRent || 0, deposit: room?.baseRent || 0,
     electricPrice: s.defaultElectricPrice ?? 3500, waterPrice: s.defaultWaterPrice ?? 15000,
     cleaningFee: s.garbageFee ?? 0, wifiFee: s.wifiFee ?? 0, monthlyServiceFee: s.defaultServiceFee ?? 0, otherFee: 0 }).join('\n');
