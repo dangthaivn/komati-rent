@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v23';
+const APP_VERSION = 'v24';
 
 const state = {
   fb: null,
@@ -533,7 +533,7 @@ function adminRooms() {
     (state.roomFilter === 'all' || room.status === state.roomFilter) &&
     (!keyword || `${room.code} ${room.floor}`.toLowerCase().includes(keyword)));
   return `
-  <div class="toolbar">
+  <div class="toolbar room-toolbar">
     <input class="input" id="room-search" placeholder="Tìm mã phòng…" value="${esc(state.search)}">
     ${['all', 'vacant', 'occupied'].map((status) =>
       `<button class="btn ${state.roomFilter === status ? 'primary' : 'ghost'}" data-action="room-filter" data-filter="${status}">${status === 'all' ? 'Tất cả' : roomStatusLabel(status)}</button>`).join('')}
@@ -841,7 +841,7 @@ function adminInvoices() {
     .sort((a, b) => String(roomById(a.roomId)?.code).localeCompare(String(roomById(b.roomId)?.code), 'vi'));
   const total = list.reduce((s, i) => s + Number(i.total || 0), 0);
   const collected = list.reduce((s, i) => s + Number(i.paidAmount || 0), 0);
-  return `<div class="toolbar">
+  return `<div class="toolbar invoice-toolbar">
     <input class="input" type="month" id="period-input" value="${esc(period)}">
     <span class="muted">${list.length} hóa đơn · Tổng ${money(total)} · Đã thu ${money(collected)} · Còn nợ <b>${money(total - collected)}</b></span>
     <span class="spacer"></span>
@@ -1891,7 +1891,7 @@ function adminDashboardV15() {
       ${shareRows.length ? shareRows.map(([n, v, c]) => `<div class="share"><span>${n}</span><div class="progress"><div style="width:${Math.round(v / shareTot * 100)}%;background:${c}"></div></div><b>${money(v)} (${Math.round(v / shareTot * 100)}%)</b></div>`).join('') : '<div class="muted small">Chưa có số liệu tháng này.</div>'}
     </article>
   </section>
-  <article class="card"><div class="section-head"><h2>Chi phí ${periodLabel(prevPeriod)}</h2>
+  <article class="card expense-card"><div class="section-head"><h2>Chi phí ${periodLabel(prevPeriod)}</h2>
     ${isOwner ? '<button class="btn soft" data-action="expense-edit">Nhập chi phí tháng</button>' : ''}</div>
     <div class="thu-chi">
       <div class="tc-head">THU</div><div class="tc-head">CHI</div><div class="tc-head">Chênh lệch</div>
