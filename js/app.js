@@ -33,6 +33,31 @@ const state = {
   roomFilter: 'all', search: '', loading: true, period: currentPeriod(), auditLogs: [],
 };
 
+async function sendInvoicePush(invoiceId) {
+  try {
+    const res = await callFunction('sendInvoiceNotification', { invoiceId });
+    toast(res?.sent ? `Đã gửi phiếu tới ${res.sent} thiết bị của người thuê.` : 'Người thuê chưa bật thông báo trên app nên chưa gửi được.', res?.sent ? 'ok' : 'error');
+  } catch (e) { toast(e.message || 'Chưa gửi được phiếu.', 'error'); }
+}
+async function enablePush() {
+  try {
+    if (!('Notification' in window) || !('serviceWorker' in navigator)) throw new Error('Thiết bị/trình duyệt chưa hỗ trợ thông báo.');
+    const vapidKey = state.settings.fcmVapidKey;
+    if (!vapidKey) throw new Error('Chủ trọ chưa cài khóa thông báo (VAPID) trong Cài đặt.');
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') throw new Error('Bạn chưa cho phép nhận thông báo.');
+    const msgMod = await import('https://www.gstatic.com/firebasejs/10.12.5/firebase-messaging.js');
+    const messaging = msgMod.getMessaging(state.fb.auth.app);
+    const registration = await navigator.serviceWorker.register('firebase-messaging-sw.js');
+    const token = await msgMod.getToken(messaging, { vapidKey, serviceWorkerRegistration: registration });
+    if (!token) throw new Error('Chưa lấy được mã thiết bị.');
+    const tokens = [...new Set([...(state.profile.fcmTokens || []), token])];
+    await state.fb.updateDoc(state.fb.doc(state.fb.db, 'users', state.profile.id), { fcmTokens: tokens, updatedAt: new Date().toISOString() });
+    state.profile.fcmTokens = tokens;
+    toast('Đã bật thông báo hóa đơn trên thiết bị này.');
+    render();
+  } catch (e) { toast(e.message || 'Chưa bật được thông báo.', 'error'); }
+}
 function toast(message, type = 'ok') {
   const el = document.createElement('div');
   el.className = `toast${type === 'error' ? ' error' : ''}`;
