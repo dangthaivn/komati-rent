@@ -1216,7 +1216,8 @@ function contractLines(contract = null) {
   const now = new Date();
   const addrParts = String(state.settings.address || '').split(',').map((s) => s.trim()).filter(Boolean);
   const cityPart = addrParts.find((s) => /^(thành phố|tỉnh|tp\.?)/i.test(s)) || addrParts[addrParts.length - 1] || '';
-  const city = cityPart.replace(/^(thành phố|tỉnh|tp\.?)/i, '').trim() || '………………';
+  const cityRaw = cityPart.replace(/^(thành phố|tỉnh|tp\.?)/i, '').trim();
+  const city = /[A-Za-zÀ-ỹ]/.test(cityRaw) ? cityRaw : '………………';
   return [
     'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', 'Độc lập - Tự do - Hạnh phúc', '',
     'HỢP ĐỒNG CHO THUÊ PHÒNG TRỌ', '',
