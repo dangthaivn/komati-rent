@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v16';
+const APP_VERSION = 'v17';
 
 const state = {
   fb: null,
@@ -351,12 +351,12 @@ const NAV_ICONS = {
 };
 const navIcon = (view) => `<span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICONS[view] || ''}</svg></span>`;
 const ADMIN_NAV = [
-  ['dashboard', 'Tổng quan'], ['rooms', 'Danh sách phòng'], ['invoices', 'Hóa đơn'],
-  ['members', 'Thành viên'], ['settings', 'Cài đặt'],
+  ['dashboard', 'Tổng quan'], ['rooms', 'Danh sách phòng'], ['members', 'Thành viên'],
+  ['invoices', 'Hóa đơn'], ['settings', 'Cài đặt'],
 ];
 const MANAGER_NAV = [
-  ['dashboard', 'Tổng quan'], ['rooms', 'Danh sách phòng'], ['invoices', 'Hóa đơn'],
-  ['members', 'Thành viên'],
+  ['dashboard', 'Tổng quan'], ['rooms', 'Danh sách phòng'], ['members', 'Thành viên'],
+  ['invoices', 'Hóa đơn'],
 ];
 const TENANT_NAV = [
   ['home', 'Phòng của tôi'], ['contract', 'Hợp đồng'], ['invoices', 'Hóa đơn'],
@@ -596,33 +596,38 @@ function adminSettings() {
       <span class="muted small" id="template-status">${s.contractTemplateName ? `Đã tải: ${esc(s.contractTemplateName)}` : 'Chưa tải file mẫu, dùng mẫu mặc định.'}</span>
     </div>
   </article>
-  <article class="card"><h2>Đơn giá & Chuyển khoản</h2>
-    <div class="money-grid">
-      ${field('Đơn giá điện', 'defaultElectricPrice', s.defaultElectricPrice ?? 3500, 'required', 'number')}
-      ${field('Đơn giá nước', 'defaultWaterPrice', s.defaultWaterPrice ?? 15000, 'required', 'number')}
+  <article class="card"><h2>Đơn giá và Thuế</h2>
+    <div class="money-grid money-grid-5">
+      ${field('Giá điện', 'defaultElectricPrice', s.defaultElectricPrice ?? 3500, 'required', 'number')}
+      ${field('Giá nước', 'defaultWaterPrice', s.defaultWaterPrice ?? 15000, 'required', 'number')}
       ${field('Phí vệ sinh', 'garbageFee', s.garbageFee ?? 0, 'required', 'number')}
-      ${field('Phí wifi', 'wifiFee', s.wifiFee ?? 0, 'required', 'number')}
+      ${field('Phí Wifi', 'wifiFee', s.wifiFee ?? 0, 'required', 'number')}
       ${field('Phí dịch vụ', 'defaultServiceFee', s.defaultServiceFee ?? 100000, 'required', 'number')}
     </div>
+    <div class="percent-grid">
+      <div class="field"><label>Thuế</label><div class="pct-wrap"><input class="input" name="taxRate" type="number" min="0" step="0.1" placeholder="Để trống nếu chưa cài" value="${esc(state.ownerInfo?.taxRate ?? '')}"><span>%</span></div></div>
+      <div class="field"><label>Khấu hao tài sản</label><div class="pct-wrap"><input class="input" name="depreciationRate" type="number" min="0" step="0.1" placeholder="Để trống nếu chưa cài" value="${esc(state.ownerInfo?.depreciationRate ?? '')}"><span>%</span></div></div>
+    </div>
   </article>
-    <h3>Thông tin chuyển khoản ngân hàng</h3>
-    <div class="form-grid">
+  <div class="bank-print-grid">
+  <article class="card"><h2>Thông tin chuyển khoản ngân hàng</h2>
+    <div class="form-grid one">
       ${selectField('Ngân hàng', 'bankName', [['', '— Chọn ngân hàng —'], ...BANKS.map(([name]) => [name, name])], s.bankName || '')}
       ${field('Số tài khoản', 'bankAccount', s.bankAccount || '', 'inputmode="numeric"')}
       ${field('Tên chủ tài khoản', 'accountHolder', s.accountHolder || '')}
-    </div>
-  </article>
+    </div></article>
   <article class="card"><h2>Cài đặt in ấn</h2>
     <div class="form-grid one">
       ${field('Tiêu đề phiếu in', 'printTitle', s.printTitle || 'PHIẾU THU TIỀN PHÒNG')}
       ${field('Lời cảm ơn / ghi chú cuối phiếu', 'printFooter', s.printFooter || 'Cảm ơn quý khách!')}
       ${selectField('Cỡ chữ in', 'printFontSize', [['small','Nhỏ'],['medium','Vừa'],['large','Lớn']], s.printFontSize || 'medium')}
       <label class="check-row"><input type="checkbox" name="printQr" ${s.printQr === false ? '' : 'checked'}> In mã VietQR trên phiếu</label>
-      <button type="button" class="btn" id="preview-k80">Xem mẫu hóa đơn</button>
+      <button type="button" class="btn primary" id="preview-k80">Xem mẫu hóa đơn</button>
     </div></article>
+  </div>
     <button class="btn primary" type="submit">Lưu cài đặt</button>
     ${vietQrUrl(s, 0, 'KOMATI RENT') ? `<div class="qr-box"><img alt="VietQR mẫu" src="${esc(vietQrUrl(s, 0, 'KOMATI RENT'))}"><span>${esc(s.bankName || '')} · ${esc(s.bankAccount || '')}<br>${esc(s.accountHolder || '')}</span></div>` : '<p class="muted small">Chọn ngân hàng + nhập số tài khoản để hóa đơn tự hiện mã VietQR đúng số tiền.</p>'}
-  </article></form>
+  </form>
   <div class="settings-side">
     <article class="card"><h2>Đổi mật khẩu</h2>
       <p class="muted">Nhập mật khẩu cũ để xác thực lại, rồi nhập mật khẩu mới.</p>
@@ -1231,10 +1236,10 @@ function contractViewModal(contract) {
 function roomForm(room = {}) {
   openModal(`<h2>${room.id ? 'Sửa phòng' : 'Thêm phòng'}</h2><p class="muted">Phòng đang có hợp đồng không đổi trạng thái tại đây; hãy thanh lý hợp đồng trước.</p>
   <form id="room-form"><div class="form-grid">
-    ${field('Mã phòng', 'code', room.code || '', 'required placeholder="P101"')}
+    ${field('Mã phòng', 'code', room.code || '', 'required placeholder="101"')}
     ${field('Tầng', 'floor', room.floor || '')}
     ${field('Diện tích (m²)', 'area', room.area ?? '', 'min="0" step="0.1"', 'number')}
-    ${field('Số người tối đa', 'maxOccupants', room.maxOccupants ?? 3, 'required min="1"', 'number')}
+    ${field('Số người tối đa', 'maxOccupants', room.maxOccupants ?? '', 'required min="1" step="1" placeholder="Nhập số người"', 'number')}
     ${field('Giá thuê/tháng', 'baseRent', room.baseRent ?? 0, 'required min="0"', 'number')}
     ${room.id && activeContractForRoom(room.id)
       ? selectField('Trạng thái (khóa khi đang có hợp đồng)', 'status', [['occupied', 'Đang thuê']], 'occupied')
@@ -1244,6 +1249,9 @@ function roomForm(room = {}) {
   $('#room-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget));
+    if (!Number.isInteger(Number(data.maxOccupants)) || Number(data.maxOccupants) < 1) {
+      return toast('Số người tối đa phải là số nguyên từ 1 trở lên.', 'error');
+    }
     const id = room.id || uid();
     const payload = {
       code: data.code.trim(), floor: data.floor.trim(), area: Number(data.area || 0),
@@ -1650,6 +1658,9 @@ document.addEventListener('submit', async (event) => {
     printFooter: (data.printFooter || '').trim(), printFontSize: data.printFontSize || 'medium',
     printQr: Boolean(data.printQr),
   } }]);
+  await applyWrites([{ collection: 'privateSettings', id: 'owner', data: {
+    taxRate: data.taxRate === '' ? null : Math.max(0, Number(data.taxRate)),
+    depreciationRate: data.depreciationRate === '' ? null : Math.max(0, Number(data.depreciationRate)) } }]);
   render(); toast('Đã lưu cài đặt.');
 });
 
@@ -1760,20 +1771,22 @@ function expenseForm() {
   const rentCollected = state.invoices.filter((i) => i.period === period)
     .reduce((s, i) => s + Number(i.rent || 0), 0)
     || state.contracts.filter((c) => c.status === 'active').reduce((s, c) => s + Number(c.rent || 0), 0);
-  const exp = saved || { tax: Math.round(rentCollected * 0.08), depreciation: Math.round(rentCollected * 0.05) };
+  const taxRate = state.ownerInfo?.taxRate; const depRate = state.ownerInfo?.depreciationRate;
+  const exp = saved || { tax: taxRate == null ? 0 : Math.round(rentCollected * taxRate / 100),
+    depreciation: depRate == null ? 0 : Math.round(rentCollected * depRate / 100) };
   const fields = [['Thuế', 'tax'], ['Điện', 'electric'], ['Nước', 'water'], ['Wifi', 'wifi'], ['Phí VSMT', 'vsmt'], ['Khấu hao tài sản', 'depreciation']];
   openModal(`<h2>Nhập chi phí ${periodLabel(period)}</h2>
   <form id="expense-form"><div class="form-grid">
   ${fields.map(([label, name]) => field(label, name, exp[name] || 0, 'required', 'number')).join('')}
   </div>
-  <p class="muted small">Thuế mặc định 8% và Khấu hao 5% tổng tiền phòng (${money(rentCollected)}), sửa tay được.</p>
+  <p class="muted small">Thuế/Khấu hao theo % đã cài trong Cài đặt × tổng tiền phòng (${money(rentCollected)}), sửa tay được.</p>
   <div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
   ${saved ? '<button type="button" class="btn soft" id="expense-recalc">Tính lại theo % mặc định</button>' : ''}
   <button class="btn primary" type="submit">Lưu chi phí</button></div></form>`);
   $('#expense-recalc')?.addEventListener('click', () => {
     const f = $('#expense-form');
-    f.tax.value = formatMoneyInput(Math.round(rentCollected * 0.08));
-    f.depreciation.value = formatMoneyInput(Math.round(rentCollected * 0.05));
+    f.tax.value = formatMoneyInput(state.ownerInfo?.taxRate == null ? 0 : Math.round(rentCollected * state.ownerInfo.taxRate / 100));
+    f.depreciation.value = formatMoneyInput(state.ownerInfo?.depreciationRate == null ? 0 : Math.round(rentCollected * state.ownerInfo.depreciationRate / 100));
   });
   $('#expense-form').addEventListener('submit', async (event) => {
     event.preventDefault();

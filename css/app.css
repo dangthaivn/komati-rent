@@ -171,3 +171,10 @@ th,td{padding:12px 13px;border-bottom:1px solid var(--line);text-align:left;vert
 .diff-pos{color:#15803d}.diff-neg{color:#dc2626}
 .chart-note{margin-top:14px;padding-top:8px}
 .year-select{max-width:150px;margin-left:auto}
+.money-grid-5{grid-template-columns:repeat(5,1fr)}
+@media(max-width:640px){.money-grid-5{grid-template-columns:repeat(2,1fr)}}
+.percent-grid{display:grid;grid-template-columns:repeat(2,minmax(160px,260px));gap:12px;margin-top:12px}
+.pct-wrap{position:relative}.pct-wrap span{position:absolute;right:12px;top:50%;transform:translateY(-50%);color:#64748b;font-weight:700}
+.pct-wrap .input{padding-right:34px}
+.bank-print-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:stretch}
+@media(max-width:900px){.bank-print-grid{grid-template-columns:1fr}}
