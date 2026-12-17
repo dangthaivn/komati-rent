@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v20';
+const APP_VERSION = 'v21';
 
 const state = {
   fb: null,
@@ -1214,7 +1214,9 @@ function contractLines(contract = null) {
   const v = (x, fallback = '………………………………') => (x === 0 || x ? String(x) : fallback);
   const dv = (x) => (x ? dateText(x) : '………………………………');
   const now = new Date();
-  const city = String(state.settings.address || '').split(',').map((s) => s.trim()).filter(Boolean).pop() || '………………';
+  const addrParts = String(state.settings.address || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const cityPart = addrParts.find((s) => /^(thành phố|tỉnh|tp\.?)/i.test(s)) || addrParts[addrParts.length - 1] || '';
+  const city = cityPart.replace(/^(thành phố|tỉnh|tp\.?)/i, '').trim() || '………………';
   return [
     'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', 'Độc lập - Tự do - Hạnh phúc', '',
     'HỢP ĐỒNG CHO THUÊ PHÒNG TRỌ', '',
@@ -1242,6 +1244,11 @@ function contractLines(contract = null) {
     `${city}, ngày ${now.getDate()} tháng ${now.getMonth() + 1} năm ${now.getFullYear()}`, '',
     'ĐẠI DIỆN BÊN A          ĐẠI DIỆN BÊN B',
   ];
+}
+function contractPrintLine(line) {
+  if (line.startsWith('ĐẠI DIỆN')) return '<p style="display:flex;justify-content:space-between;font-weight:700"><span>ĐẠI DIỆN BÊN A</span><span>ĐẠI DIỆN BÊN B</span></p>';
+  if (/, ngày \d+ tháng \d+ năm \d+$/.test(line)) return `<p style="text-align:right;font-style:italic">${esc(line)}</p>`;
+  return `<p>${esc(line) || '&nbsp;'}</p>`;
 }
 function signatureBlockHtml(contract) {
   if (!contract?.signatureA && !contract?.signatureB) return '';
@@ -1288,7 +1295,13 @@ function downloadContractDocx(contract = null) {
   const paras = contractLines(contract).map((line, i) => {
     const bold = i < 4 || line.startsWith('ĐIỀU') || line.startsWith('BÊN') || line.startsWith('ĐẠI DIỆN');
     const center = i < 4;
-    return `<w:p>${center ? '<w:pPr><w:jc w:val="center"/></w:pPr>' : ''}<w:r><w:rPr>${bold ? '<w:b/>' : ''}<w:sz w:val="26"/></w:rPr><w:t xml:space="preserve">${xmlEsc(line)}</w:t></w:r></w:p>`;
+    const isDate = /, ngày \d+ tháng \d+ năm \d+$/.test(line);
+    const isReps = line.startsWith('ĐẠI DIỆN');
+    const text = isReps ? 'ĐẠI DIỆN BÊN A\t\t\tĐẠI DIỆN BÊN B' : line;
+    const pPr = center ? '<w:pPr><w:jc w:val="center"/></w:pPr>'
+      : isDate ? '<w:pPr><w:jc w:val="right"/></w:pPr>'
+      : isReps ? '<w:pPr><w:tabs><w:tab w:val="right" w:pos="9350"/></w:tabs></w:pPr>' : '';
+    return `<w:p>${pPr}<w:r><w:rPr>${bold ? '<w:b/>' : ''}${isDate ? '<w:i/>' : ''}<w:sz w:val="26"/></w:rPr><w:t xml:space="preserve">${xmlEsc(text)}</w:t></w:r></w:p>`;
   }).join('');
   const sigs = [['signatureA', 'rId10', contract?.ownerName || state.ownerInfo?.fullName || ''],
     ['signatureB', 'rId11', contract?.representativeName || '']].filter(([k]) => contract?.[k]);
@@ -1317,7 +1330,7 @@ function downloadContractDocx(contract = null) {
 function contractViewModal(contract) {
   openModal(`<h2>Hợp đồng phòng ${esc(roomById(contract.roomId)?.code || '')}</h2>
   <div class="contract-paper">${contractLines(contract).map((line, i) =>
-    `<p class="${i < 4 ? 'center' : ''} ${i === 3 ? 'contract-title' : ''}">${esc(line) || '&nbsp;'}</p>`).join('')}${signatureBlockHtml(contract)}</div>
+    `<p class="${i < 4 ? 'center' : ''} ${i === 3 ? 'contract-title' : ''} ${/, ngày \d+ tháng \d+ năm \d+$/.test(line) ? 'contract-date' : ''} ${line.startsWith('ĐẠI DIỆN') ? 'contract-reps' : ''}">${line.startsWith('ĐẠI DIỆN') ? '<span>ĐẠI DIỆN BÊN A</span><span>ĐẠI DIỆN BÊN B</span>' : esc(line) || '&nbsp;'}</p>`).join('')}${signatureBlockHtml(contract)}</div>
   <div class="modal-actions">
     <button class="btn soft" data-action="contract-print" data-id="${contract.id}">In</button>
     <button class="btn primary" data-action="contract-download" data-id="${contract.id}">Tải về (.docx)</button>
@@ -1644,7 +1657,7 @@ document.addEventListener('click', async (event) => {
     if (action === 'contract-print') {
       const contract = state.contracts.find((c) => c.id === id);
       printHtml(`Hợp đồng phòng ${roomById(contract.roomId)?.code || ''}`,
-        contractLines(contract).map((line) => `<p>${esc(line) || '&nbsp;'}</p>`).join('') + signatureBlockHtml(contract));
+        contractLines(contract).map((line) => contractPrintLine(line)).join('') + signatureBlockHtml(contract));
     }
     if (action === 'contract-liquidate') contractLiquidateForm(state.contracts.find((c) => c.id === id));
     if (action === 'account-add') accountForm();

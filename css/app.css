@@ -196,3 +196,5 @@ th,td{padding:12px 13px;border-bottom:1px solid var(--line);text-align:left;vert
 .danger-zone{display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid #fecaca;padding-top:12px;margin-top:12px}
 .notify-templates{display:flex;gap:8px;flex-wrap:wrap}
 .notify-tpl.selected{background:#0052d1;color:#fff;border-color:#0052d1}
+.contract-paper .contract-date{text-align:right;font-style:italic}
+.contract-paper .contract-reps{display:flex;justify-content:space-between;font-weight:700}
