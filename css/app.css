@@ -264,3 +264,10 @@ img,canvas{max-width:100%}
   .bar{width:7px}
   .detail-grid{grid-template-columns:1fr}
 }
+.contract-footer{margin-top:14px}
+.contract-date-row{display:grid;grid-template-columns:1fr 1fr}
+.contract-date-text{text-align:center;font-style:italic}
+.contract-sign-grid{display:grid;grid-template-columns:1fr 1fr;margin-top:10px}
+.contract-sign-col{text-align:center;display:flex;flex-direction:column;align-items:center;gap:2px}
+.contract-sign-img{height:84px;display:flex;align-items:center;justify-content:center}
+.contract-sign-img img{max-width:230px;max-height:84px}

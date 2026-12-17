@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v22';
+const APP_VERSION = 'v23';
 
 const state = {
   fb: null,
@@ -1246,19 +1246,28 @@ function contractLines(contract = null) {
     'ĐẠI DIỆN BÊN A          ĐẠI DIỆN BÊN B',
   ];
 }
+function contractBodyLines(contract) {
+  return contractLines(contract).filter((line) =>
+    !line.startsWith('ĐẠI DIỆN') && !/, ngày \d+ tháng \d+ năm \d+$/.test(line));
+}
+function contractDateLine(contract) {
+  return contractLines(contract).find((line) => /, ngày \d+ tháng \d+ năm \d+$/.test(line)) || '';
+}
+function contractFooterHtml(contract) {
+  const col = (label, sig, name) => `<div class="contract-sign-col"><b>${label}</b>
+    <div class="contract-sign-img">${sig ? `<img src="${sig}" alt="Chữ ký ${label}">` : ''}</div>
+    <b>${esc(name || '')}</b></div>`;
+  return `<div class="contract-footer">
+    <div class="contract-date-row"><span></span><span class="contract-date-text">${esc(contractDateLine(contract))}</span></div>
+    <div class="contract-sign-grid">
+      ${col('ĐẠI DIỆN BÊN A', contract?.signatureA, contract?.ownerName || state.ownerInfo?.fullName || '')}
+      ${col('ĐẠI DIỆN BÊN B', contract?.signatureB, contract?.representativeName || '')}
+    </div></div>`;
+}
 function contractPrintLine(line) {
-  if (line.startsWith('ĐẠI DIỆN')) return '<p style="display:flex;justify-content:space-between;font-weight:700"><span>ĐẠI DIỆN BÊN A</span><span>ĐẠI DIỆN BÊN B</span></p>';
-  if (/, ngày \d+ tháng \d+ năm \d+$/.test(line)) return `<p style="text-align:right;font-style:italic">${esc(line)}</p>`;
   return `<p>${esc(line) || '&nbsp;'}</p>`;
 }
-function signatureBlockHtml(contract) {
-  if (!contract?.signatureA && !contract?.signatureB) return '';
-  return `<div class="sign-display">
-    <div>${contract.signatureA ? `<img src="${contract.signatureA}" alt="Chữ ký Bên A">` : ''}<b>${esc(contract.ownerName || state.ownerInfo?.fullName || '')}</b></div>
-    <div>${contract.signatureB ? `<img src="${contract.signatureB}" alt="Chữ ký Bên B">` : ''}<b>${esc(contract.representativeName || '')}</b></div>
-  </div>`;
-}
-
+function signatureBlockHtml(contract) { return contractFooterHtml(contract); }
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
   let c = n; for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0;
 });
@@ -1293,22 +1302,27 @@ function zipStore(files) {
 }
 function downloadContractDocx(contract = null) {
   const xmlEsc = (s) => esc(s);
-  const paras = contractLines(contract).map((line, i) => {
-    const bold = i < 4 || line.startsWith('ĐIỀU') || line.startsWith('BÊN') || line.startsWith('ĐẠI DIỆN');
+  const paras = contractBodyLines(contract).map((line, i) => {
+    const bold = i < 4 || line.startsWith('ĐIỀU') || line.startsWith('BÊN');
     const center = i < 4;
-    const isDate = /, ngày \d+ tháng \d+ năm \d+$/.test(line);
-    const isReps = line.startsWith('ĐẠI DIỆN');
-    const text = isReps ? 'ĐẠI DIỆN BÊN A\t\t\tĐẠI DIỆN BÊN B' : line;
-    const pPr = center ? '<w:pPr><w:jc w:val="center"/></w:pPr>'
-      : isDate ? '<w:pPr><w:jc w:val="right"/></w:pPr>'
-      : isReps ? '<w:pPr><w:tabs><w:tab w:val="right" w:pos="9350"/></w:tabs></w:pPr>' : '';
-    return `<w:p>${pPr}<w:r><w:rPr>${bold ? '<w:b/>' : ''}${isDate ? '<w:i/>' : ''}<w:sz w:val="26"/></w:rPr><w:t xml:space="preserve">${xmlEsc(text)}</w:t></w:r></w:p>`;
+    return `<w:p>${center ? '<w:pPr><w:jc w:val="center"/></w:pPr>' : ''}<w:r><w:rPr>${bold ? '<w:b/>' : ''}<w:sz w:val="26"/></w:rPr><w:t xml:space="preserve">${xmlEsc(line)}</w:t></w:r></w:p>`;
   }).join('');
   const sigs = [['signatureA', 'rId10', contract?.ownerName || state.ownerInfo?.fullName || ''],
     ['signatureB', 'rId11', contract?.representativeName || '']].filter(([k]) => contract?.[k]);
-  const imgPara = (rid) => `<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="2286000" cy="1143000"/><wp:docPr id="${rid}" name="${rid}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="${rid}.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:ext cx="2286000" cy="1143000"/></a:xfrm><a:prstGeom prst="rect"/></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
-  const sigXml = sigs.map(([, rid, name]) => imgPara(rid)
-    + `<w:p><w:r><w:rPr><w:b/><w:sz w:val="26"/></w:rPr><w:t xml:space="preserve">${xmlEsc(name)}</w:t></w:r></w:p>`).join('');
+  const imgRun = (rid) => `<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="2286000" cy="1143000"/><wp:docPr id="${rid}" name="${rid}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="${rid}.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:ext cx="2286000" cy="1143000"/></a:xfrm><a:prstGeom prst="rect"/></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+  const centerP = (inner) => `<w:p><w:pPr><w:jc w:val="center"/></w:pPr>${inner}</w:p>`;
+  const boldRun = (text) => `<w:r><w:rPr><w:b/><w:sz w:val="26"/></w:rPr><w:t xml:space="preserve">${xmlEsc(text)}</w:t></w:r>`;
+  const cell = (label, key, rid, name) => `<w:tc><w:tcPr><w:tcW w:w="4675" w:type="dxa"/></w:tcPr>`
+    + centerP(boldRun(label))
+    + centerP(contract?.[key] ? imgRun(rid) : boldRun(''))
+    + centerP(boldRun(name)) + '</w:tc>';
+  const sigXml = `<w:p><w:pPr><w:ind w:left="4675"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:i/><w:sz w:val="26"/></w:rPr><w:t xml:space="preserve">${xmlEsc(contractDateLine(contract))}</w:t></w:r></w:p>`
+    + '<w:tbl><w:tblPr><w:tblW w:w="9350" w:type="dxa"/><w:tblBorders>'
+    + ['top','left','bottom','right','insideH','insideV'].map((b) => `<w:${b} w:val="nil"/>`).join('')
+    + '</w:tblBorders></w:tblPr><w:tr>'
+    + cell('ĐẠI DIỆN BÊN A', 'signatureA', 'rId10', contract?.ownerName || state.ownerInfo?.fullName || '')
+    + cell('ĐẠI DIỆN BÊN B', 'signatureB', 'rId11', contract?.representativeName || '')
+    + '</w:tr></w:tbl>';
   const files = [
     ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`],
     ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
@@ -1330,8 +1344,8 @@ function downloadContractDocx(contract = null) {
 }
 function contractViewModal(contract) {
   openModal(`<h2>Hợp đồng phòng ${esc(roomById(contract.roomId)?.code || '')}</h2>
-  <div class="contract-paper">${contractLines(contract).map((line, i) =>
-    `<p class="${i < 4 ? 'center' : ''} ${i === 3 ? 'contract-title' : ''} ${/, ngày \d+ tháng \d+ năm \d+$/.test(line) ? 'contract-date' : ''} ${line.startsWith('ĐẠI DIỆN') ? 'contract-reps' : ''}">${line.startsWith('ĐẠI DIỆN') ? '<span>ĐẠI DIỆN BÊN A</span><span>ĐẠI DIỆN BÊN B</span>' : esc(line) || '&nbsp;'}</p>`).join('')}${signatureBlockHtml(contract)}</div>
+  <div class="contract-paper">${contractBodyLines(contract).map((line, i) =>
+    `<p class="${i < 4 ? 'center' : ''} ${i === 3 ? 'contract-title' : ''}">${esc(line) || '&nbsp;'}</p>`).join('')}${contractFooterHtml(contract)}</div>
   <div class="modal-actions">
     <button class="btn soft" data-action="contract-print" data-id="${contract.id}">In</button>
     <button class="btn primary" data-action="contract-download" data-id="${contract.id}">Tải về (.docx)</button>
@@ -1658,7 +1672,7 @@ document.addEventListener('click', async (event) => {
     if (action === 'contract-print') {
       const contract = state.contracts.find((c) => c.id === id);
       printHtml(`Hợp đồng phòng ${roomById(contract.roomId)?.code || ''}`,
-        contractLines(contract).map((line) => contractPrintLine(line)).join('') + signatureBlockHtml(contract));
+        contractBodyLines(contract).map((line) => contractPrintLine(line)).join('') + contractFooterHtml(contract));
     }
     if (action === 'contract-liquidate') contractLiquidateForm(state.contracts.find((c) => c.id === id));
     if (action === 'account-add') accountForm();
