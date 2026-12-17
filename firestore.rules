@@ -104,8 +104,8 @@ service cloud.firestore {
       allow update: if isAdmin()
         || (signedIn() && request.auth.uid == uid
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['mustChangePassword', 'passwordChangedAt', 'updatedAt'])
-            && request.resource.data.mustChangePassword == false);
+                 .hasOnly(['mustChangePassword', 'passwordChangedAt', 'updatedAt', 'fcmTokens'])
+            && (request.resource.data.mustChangePassword == false || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['mustChangePassword'])));
     }
 
     // ---------- rooms ----------

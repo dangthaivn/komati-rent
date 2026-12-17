@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v18';
+const APP_VERSION = 'v19';
 
 const state = {
   fb: null,
@@ -595,6 +595,8 @@ function adminSettings() {
       <label class="btn soft">Tải lên file hợp đồng (mẫu) (.docx)<input type="file" id="contract-template-file" accept=".docx" hidden></label>
       <span class="muted small" id="template-status">${s.contractTemplateName ? `Đã tải: ${esc(s.contractTemplateName)}` : 'Chưa tải file mẫu, dùng mẫu mặc định.'}</span>
     </div>
+    <div class="field" style="margin-top:12px"><label>Khóa thông báo đẩy (VAPID Key — Firebase Console → Project settings → Cloud Messaging → Web Push certificates)</label>
+    <input class="input" name="fcmVapidKey" value="${esc(s.fcmVapidKey || '')}" placeholder="Dán VAPID key để người thuê nhận thông báo màn hình khóa"></div>
   </article>
   <article class="card"><h2>Đơn giá và Thuế</h2>
     <div class="money-grid money-grid-5">
@@ -715,11 +717,12 @@ function renderTenant() {
     shell(TENANT_NAV, 'Hợp đồng', 'Hợp đồng thuê phòng của bạn', content);
   } else if (state.view === 'invoices') {
     const list = [...state.invoices].sort((a,b)=>String(b.period).localeCompare(String(a.period)));
-    content = list.length ? `<section class="rooms">${list.map((i) => `<article class="card">
+    content = `<div style="margin-bottom:12px"><button class="btn primary" data-action="enable-push">Bật thông báo hóa đơn trên điện thoại</button></div>`
+      + (list.length ? `<section class="rooms">${list.map((i) => `<article class="card">
       <div class="section-head"><h2>Hóa đơn ${periodLabel(i.period)}</h2><span class="badge ${i.status==='paid'?'':i.status==='partial'?'amber':'red'}">${invoiceStatusLabel(i.status)}</span></div>
       <div class="room-meta"><span>Tổng: <b>${money(i.total)}</b></span><span>Đã trả: ${money(i.paidAmount)} · Còn nợ: <b>${money(invoiceDebt(i))}</b></span></div>
       <button class="btn primary" data-action="invoice-detail-tenant" data-id="${i.id}">Xem chi tiết & VietQR</button></article>`).join('')}</section>`
-      : '<div class="empty">Chưa có hóa đơn nào.</div>';
+      : '<div class="empty">Chưa có hóa đơn nào.</div>');
     shell(TENANT_NAV, 'Hóa đơn', 'Hóa đơn tiền phòng, điện và nước', content);
   } else if (state.view === 'maintenance') {
     const list = [...state.maintenanceTickets].sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
@@ -795,10 +798,10 @@ function adminInvoices() {
     <td>${i.waterOld} → ${i.waterNew}<div class="muted small">${money(i.waterAmount)}</div></td>
     <td><b>${money(i.total)}</b></td><td>${money(i.paidAmount)}<div class="muted small">Nợ ${money(invoiceDebt(i))}</div></td>
     <td><span class="badge ${i.status === 'paid' ? '' : i.status === 'partial' ? 'amber' : 'red'}">${invoiceStatusLabel(i.status)}</span></td>
-    <td><button class="btn soft" data-action="invoice-detail" data-id="${i.id}">Chi tiết/QR</button>
-    ${invoiceDebt(i) > 0 ? `<button class="btn primary" data-action="payment-add" data-id="${i.id}">Thu tiền</button>` : ''}
+    <td class="nowrap"><button class="btn soft" data-action="invoice-send" data-id="${i.id}">Gửi phiếu</button>
+    <button class="btn ghost" data-action="invoice-print" data-id="${i.id}">In phiếu</button>
     <button class="btn ghost" data-action="invoice-edit" data-id="${i.id}">Sửa</button>
-    <button class="btn ghost" data-action="invoice-print" data-id="${i.id}">In phiếu</button></td></tr>`).join('')}
+    ${invoiceDebt(i) > 0 ? `<button class="btn primary" data-action="payment-add" data-id="${i.id}">Thu tiền</button>` : ''}</td></tr>`).join('')}
     </tbody></table></div>` : `<div class="empty">Chưa có hóa đơn ${periodLabel(period)}. Bấm “Chốt điện nước & tạo hóa đơn”.</div>`}`;
 }
 function meterEntryForm() {
@@ -894,14 +897,17 @@ function paymentForm(invoice, payment = null) {
   const debt = invoiceDebt(invoice);
   openModal(`<h2>${payment ? 'Sửa giao dịch thu tiền' : 'Thu tiền'} phòng ${esc(roomById(invoice.roomId)?.code || '')}</h2>
   <p class="muted">Hóa đơn ${periodLabel(invoice.period)} · Tổng ${money(invoice.total)} · Còn nợ <b>${money(debt)}</b></p>
-  ${qrHtml(invoice, payment ? payment.amount : debt)}
+  <div id="payment-qr" style="display:${(payment?.method || 'transfer') === 'transfer' ? 'block' : 'none'}">${qrHtml(invoice, payment ? payment.amount : debt)}</div>
   <form id="payment-form"><div class="form-grid">
-    ${field('Số tiền thu', 'amount', payment?.amount ?? debt, 'required min="1"', 'number')}
     ${selectField('Hình thức', 'method', [['cash', 'Tiền mặt'], ['transfer', 'Chuyển khoản']], payment?.method || 'transfer')}
+    ${field('Số tiền thu', 'amount', payment?.amount ?? debt, 'required min="1" data-money="1"')}
     ${field('Ngày thu', 'paidAt', payment?.paidAt || todayIso(), 'required', 'date')}
     ${field('Ghi chú', 'note', payment?.note || '')}
   </div><div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
   <button class="btn primary" type="submit">Lưu thu tiền</button></div></form>`);
+  $('#payment-form').method.addEventListener('change', (e) => {
+    $('#payment-qr').style.display = e.target.value === 'transfer' ? 'block' : 'none';
+  });
   $('#payment-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget));
@@ -1530,6 +1536,14 @@ function confirmModal(title, message, confirmText, onConfirm) {
 }
 
 /* ---------------- Actions ---------------- */
+document.addEventListener('focusin', (event) => {
+  const el = event.target;
+  if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return;
+  if (['date', 'checkbox', 'radio', 'file', 'hidden'].includes(el.type)) return;
+  setTimeout(() => {
+    try { const len = el.value.length; el.setSelectionRange(len, len); } catch { /* number inputs */ }
+  }, 0);
+});
 document.addEventListener('click', async (event) => {
   const target = event.target.closest('[data-action]');
   if (!target) return;
@@ -1561,7 +1575,7 @@ document.addEventListener('click', async (event) => {
         render(); toast('Đã ghi nhận chuyển đi.');
       });
     }
-    if (action === 'contract-sign') contractSignForm(room || '');
+    if (action === 'contract-sign') memberAddForm(room || '');
     if (action === 'contract-template') downloadContractDocx(null);
     if (action === 'contract-view') contractViewModal(state.contracts.find((c) => c.id === id));
     if (action === 'contract-download') downloadContractDocx(state.contracts.find((c) => c.id === id));
@@ -1584,7 +1598,8 @@ document.addEventListener('click', async (event) => {
       <button class="btn primary" type="submit">Đổi mật khẩu</button></div></form>`);
       $('#my-password-form').addEventListener('submit', (e) => changePassword(e, false)); }
     if (action === 'meter-entry') meterEntryForm();
-    if (action === 'invoice-detail') invoiceDetailModal(state.invoices.find((i) => i.id === id), true);
+    if (action === 'invoice-send') sendInvoicePush(id);
+    if (action === 'enable-push') enablePush();
     if (action === 'invoice-detail-tenant') invoiceDetailModal(state.invoices.find((i) => i.id === id), false);
     if (action === 'invoice-edit') invoiceEditForm(state.invoices.find((i) => i.id === id));
     if (action === 'invoice-delete') {
@@ -1695,7 +1710,7 @@ document.addEventListener('submit', async (event) => {
     bankAccount: data.bankAccount.replace(/\s/g, ''), accountHolder: data.accountHolder.trim().toUpperCase(),
     printTitle: (data.printTitle || 'PHIẾU THU TIỀN PHÒNG').trim(),
     printFooter: (data.printFooter || '').trim(), printFontSize: data.printFontSize || 'medium',
-    printQr: Boolean(data.printQr),
+    printQr: Boolean(data.printQr), fcmVapidKey: (data.fcmVapidKey || '').trim(),
   } }]);
   await applyWrites([{ collection: 'privateSettings', id: 'owner', data: {
     taxRate: data.taxRate === '' ? null : Math.max(0, Number(data.taxRate)),
@@ -1772,9 +1787,9 @@ function adminDashboardV15() {
   <section class="grid-2">
     <article class="card"><div class="section-head"><h2>Doanh thu 12 tháng</h2>
       <select class="input year-select" id="dash-year">
-      <option value="${new Date().getFullYear()}" ${year === new Date().getFullYear() ? 'selected' : ''}>Năm hiện tại</option>
+      <option value="${new Date().getFullYear()}" ${year === new Date().getFullYear() ? 'selected' : ''}>Năm ${new Date().getFullYear()}</option>
       <option value="${new Date().getFullYear() - 1}" ${year === new Date().getFullYear() - 1 ? 'selected' : ''}>Năm trước</option>
-      <optgroup label="Chọn năm">${years.map((y) => `<option value="${y}" ${y === year ? 'selected' : ''}>Năm ${y}</option>`).join('')}</optgroup>
+      <optgroup label="Tùy chọn năm">${years.filter((y) => y < new Date().getFullYear() - 1).map((y) => `<option value="${y}" ${y === year ? 'selected' : ''}>Năm ${y}</option>`).join('') || `<option value="${new Date().getFullYear() - 2}">Năm ${new Date().getFullYear() - 2}</option>`}</optgroup>
       </select></div>
       <div class="chart chart-12">${months.map((x) => `<div class="chart-col"><div class="chart-bars">
         <div class="bar billed" style="height:${Math.round(x.billed / maxRev * 120)}px" title="Hóa đơn ${money(x.billed)}"></div>
@@ -1953,7 +1968,7 @@ function managerAddForm() {
     } catch (e) { toast(e.message || 'Chưa tạo được tài khoản.', 'error'); }
   });
 }
-async function memberAddForm() {
+async function memberAddForm(preselectRoomId = '') {
   const provinces = await loadVnAdmin().catch(() => []);
   const vacant = state.rooms.filter((r) => r.status === 'vacant');
   const occupied = state.rooms.filter((r) => r.status === 'occupied');
@@ -1961,7 +1976,7 @@ async function memberAddForm() {
   <form id="member-form"><div class="form-grid">
     <div class="field"><label>Phòng</label><select class="input" name="roomId">
       <option value="">— Chọn phòng —</option>
-      ${vacant.map((r) => `<option value="${r.id}">${esc(r.code)} (trống)</option>`).join('')}
+      ${vacant.map((r) => `<option value="${r.id}" ${r.id === preselectRoomId ? 'selected' : ''}>${esc(r.code)} (trống)</option>`).join('')}
       ${occupied.map((r) => `<option value="${r.id}">${esc(r.code)} (ở ghép)</option>`).join('')}
     </select></div>
     ${field('Họ và Tên', 'fullName', '', 'required')}

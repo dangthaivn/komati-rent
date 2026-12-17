@@ -317,3 +317,58 @@ exports.wipeAllData = onCall(FUNCTION_OPTIONS, async (request) => {
   try { await getStorage().bucket().deleteFiles({ prefix: 'maintenance/' }); } catch (e) { /* không có ảnh */ }
   return { rooms, accounts, documents };
 });
+
+/* ---------- Thông báo đẩy hóa đơn (FCM) ---------- */
+const { onSchedule } = require('firebase-functions/v2/scheduler');
+const { getMessaging } = require('firebase-admin/messaging');
+
+async function requireStaff(request) {
+  if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'Bạn chưa đăng nhập.');
+  const snap = await db.collection('users').doc(request.auth.uid).get();
+  const profile = snap.data();
+  if (!snap.exists || !['admin', 'manager'].includes(profile.role) || profile.status !== 'active') {
+    throw new HttpsError('permission-denied', 'Chỉ Chủ trọ/Quản lý mới gửi phiếu.');
+  }
+  return profile;
+}
+
+async function pushInvoice(invoice) {
+  const debt = Math.max(0, Number(invoice.total || 0) - Number(invoice.paidAmount || 0));
+  if (debt <= 0) return 0;
+  const usersSnap = await db.collection('users')
+    .where('roomId', '==', invoice.roomId).where('role', '==', 'tenant').get();
+  const tokens = usersSnap.docs.flatMap((d) => d.data().fcmTokens || []);
+  if (!tokens.length) return 0;
+  const roomSnap = await db.collection('rooms').doc(invoice.roomId).get();
+  const roomCode = roomSnap.exists ? roomSnap.data().code : invoice.roomId;
+  const [y, m] = String(invoice.period || '').split('-');
+  const amount = new Intl.NumberFormat('vi-VN').format(debt);
+  const res = await getMessaging().sendEachForMulticast({
+    tokens,
+    notification: {
+      title: `Hóa đơn phòng ${roomCode} tháng ${Number(m)}/${y}`,
+      body: `Tổng cần thanh toán: ${amount}đ. Chạm để xem hóa đơn và mã VietQR.`,
+    },
+    data: { url: 'https://dangthaivn.github.io/komati-rent/', invoiceId: invoice.id },
+    webpush: { fcmOptions: { link: 'https://dangthaivn.github.io/komati-rent/' } },
+  });
+  return res.successCount;
+}
+
+exports.sendInvoiceNotification = onCall(FUNCTION_OPTIONS, async (request) => {
+  await requireStaff(request);
+  const snap = await db.collection('invoices').doc(String(request.data?.invoiceId || '')).get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Không tìm thấy hóa đơn.');
+  const sent = await pushInvoice({ id: snap.id, ...snap.data() });
+  return { sent };
+});
+
+exports.remindUnpaidInvoices = onSchedule(
+  { ...FUNCTION_OPTIONS, schedule: '0 8 * * *', timeZone: 'Asia/Ho_Chi_Minh' },
+  async () => {
+    const snap = await db.collection('invoices').where('status', 'in', ['unpaid', 'partial']).get();
+    for (const doc of snap.docs) {
+      await pushInvoice({ id: doc.id, ...doc.data() });
+    }
+  },
+);
