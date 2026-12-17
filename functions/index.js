@@ -355,7 +355,7 @@ async function pushInvoice(invoice) {
   return res.successCount;
 }
 
-exports.sendInvoiceNotification = onCall(FUNCTION_OPTIONS, async (request) => {
+exports.sendInvoiceNotification = onCall({ ...FUNCTION_OPTIONS, region: 'asia-southeast1' }, async (request) => {
   await requireStaff(request);
   const snap = await db.collection('invoices').doc(String(request.data?.invoiceId || '')).get();
   if (!snap.exists) throw new HttpsError('not-found', 'Không tìm thấy hóa đơn.');
@@ -373,7 +373,7 @@ exports.remindUnpaidInvoices = onSchedule(
   },
 );
 
-exports.sendMemberNotification = onCall(FUNCTION_OPTIONS, async (request) => {
+exports.sendMemberNotification = onCall({ ...FUNCTION_OPTIONS, region: 'asia-southeast1' }, async (request) => {
   const actor = await requireStaff(request);
   const uid = String(request.data?.uid || '');
   const text = String(request.data?.text || '').trim().slice(0, 500);

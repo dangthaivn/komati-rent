@@ -554,7 +554,7 @@ function adminRooms() {
       <div class="room-actions">
         <button class="btn soft" data-action="room-detail" data-id="${room.id}">Chi tiết</button>
         <button class="btn ghost" data-action="room-edit" data-id="${room.id}">Sửa</button>
-        ${room.status === 'vacant' ? `<button class="btn primary" data-action="contract-sign" data-room="${room.id}">Ký hợp đồng</button>` : ''}
+        ${room.status === 'vacant' ? `<button class="btn primary" data-action="contract-sign" data-room="${room.id}">Thêm người ở</button>` : ''}
         ${contract ? `<button class="btn warn" data-action="contract-liquidate" data-id="${contract.id}">Thanh lý</button>` : ''}
       </div>
       ${(() => { const open = state.maintenanceTickets.filter((x) => x.roomId === room.id && x.status !== 'done')
