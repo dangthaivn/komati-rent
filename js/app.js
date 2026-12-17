@@ -754,7 +754,7 @@ function previousReadings(contract, period) {
 }
 function qrHtml(invoice, amount) {
   const room = roomById(invoice.roomId);
-  const info = `${roomCode || ''} ${periodLabel(invoice.period)}`.trim();
+  const info = `${room?.code || ''} ${periodLabel(invoice.period)}`.trim();
   const url = vietQrUrl(state.settings, amount, info);
   if (!url) return '<p class="muted small">Chưa cấu hình ngân hàng VietQR trong Cài đặt.</p>';
   return `<div class="qr-box"><img alt="Mã VietQR" src="${esc(url)}">
