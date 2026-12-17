@@ -1168,7 +1168,7 @@ function contractLines(contract = null) {
     `Điện thoại: ${v(contract?.representativePhone)}`, '',
     'Sau khi thỏa thuận, hai bên thống nhất như sau:',
     `ĐIỀU 1: Bên A đồng ý cho bên B thuê phòng số ${v(roomNum(room?.code || contract?.roomCode || ''))} tại căn nhà số ${v(state.settings.address)} với thời hạn là 12 tháng, kể từ ngày ${dv(contract?.startDate)} chưa bao gồm chi phí điện nước và các dịch vụ khác.`,
-    `ĐIỀU 2: Giá tiền thuê là ${contract?.rent ? `${money(contract.rent)}đ` : '………………………………'}/tháng. Bên thuê đặt tiền thế chân 1 tháng, tiền thế chân sẽ được trả lại đầy đủ cho bên B khi hết hợp đồng thuê và đã thanh toán tất cả các chi phí cho bên A.`,
+    `ĐIỀU 2: Giá tiền thuê là ${contract?.rent ? `${money(contract.rent)}` : '………………………………'}/tháng. Bên thuê đặt tiền thế chân 1 tháng, tiền thế chân sẽ được trả lại đầy đủ cho bên B khi hết hợp đồng thuê và đã thanh toán tất cả các chi phí cho bên A.`,
     'Tiền phòng và các chi phí khác bên B sẽ thanh toán cho bên A từ ngày 1 – 3 dương lịch đầu tháng. Nếu bên B ngừng hợp đồng trước thời hạn thì phải chịu mất tiền thế chân. Bên B tuân thủ các nội quy chung trong khu trọ, nếu bên B vi phạm một trong những nội quy chung mà bên A đã đề ra cho khu trọ, Bên A có quyền ngừng hợp đồng và yêu cầu bên B rời đi mà không cần hoàn trả tiền thế chân.',
     'ĐIỀU 3: TRÁCH NHIỆM BÊN A',
     'Bàn giao phòng và trang thiết bị trong phòng cho bên B đúng ngày thỏa thuận. Hướng dẫn cho bên B chấp hành đúng các quy định của địa phương, hỗ trợ thủ tục đăng ký tạm trú cho bên B. Đảm bảo nhà cho thuê không có tranh chấp, khiếu kiện.',
@@ -2139,7 +2139,7 @@ async function contractSignPreview(d) {
     NGAY_SINH_NGUOI_THUE: dateText(d.dateOfBirth), NGAY_CAP_CCCD_NGUOI_THUE: dateText(d.cccdIssueDate),
     DIA_CHI_NHA_TRO: s.address || '', THANH_PHO_NHA_TRO: String(s.address || '').split(',').map((x) => x.trim()).filter(Boolean).pop() || '',
     NGAY: new Date().getDate(), THANG: new Date().getMonth() + 1, NAM: new Date().getFullYear(),
-    GIA_PHONG: `${money(room?.baseRent || 0)}đ`, TIEN_COC: `${money(room?.baseRent || 0)}đ`,
+    GIA_PHONG: money(room?.baseRent || 0), TIEN_COC: money(room?.baseRent || 0),
     NGAY_BAT_DAU: dateText(start), NGAY_KET_THUC: dateText(addYearsIso(start, 1)) };
   const custom = await contractTemplateText(values);
   const body = custom || contractLines({ roomId: d.roomId, representativeName: d.fullName, representativePhone: d.phone, representativeCccd: d.cccd || '', representativeAddress: d.address || '', representativeDateOfBirth: d.dateOfBirth || '', representativeCccdIssueDate: d.cccdIssueDate || '',
