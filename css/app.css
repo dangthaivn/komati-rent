@@ -192,3 +192,7 @@ th,td{padding:12px 13px;border-bottom:1px solid var(--line);text-align:left;vert
 .sign-display{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:6px}
 .sign-display img{max-width:240px;max-height:110px;display:block}
 .sign-display b{display:block;margin-top:4px}
+.login-slogan{text-align:center;color:#64748b;font-size:14px;margin:-6px 0 14px}
+.danger-zone{display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid #fecaca;padding-top:12px;margin-top:12px}
+.notify-templates{display:flex;gap:8px;flex-wrap:wrap}
+.notify-tpl.selected{background:#0052d1;color:#fff;border-color:#0052d1}

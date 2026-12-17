@@ -1,7 +1,7 @@
 {
-  "name": "KOMATI Rent",
+  "name": "KOMATI Rent — Chuẩn hóa vận hành, an tâm lưu trú.",
   "short_name": "KOMATI Rent",
-  "description": "Quản lý phòng trọ, hợp đồng và người thuê",
+  "description": "Chuẩn hóa vận hành, an tâm lưu trú.",
   "lang": "vi",
   "start_url": "./index.html",
   "scope": "./",

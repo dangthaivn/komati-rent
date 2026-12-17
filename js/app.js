@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v19';
+const APP_VERSION = 'v20';
 
 const state = {
   fb: null,
@@ -29,10 +29,42 @@ const state = {
   profile: null,
   view: 'dashboard',
   rooms: [], occupants: [], contracts: [], users: [],
-  invoices: [], payments: [], maintenanceTickets: [], settings: {}, monthlyExpenses: [], ownerInfo: {}, dashYear: new Date().getFullYear(), memberSearch: '', memberSort: 'az', memberFilter: 'active',
+  invoices: [], payments: [], maintenanceTickets: [], settings: {}, monthlyExpenses: [], ownerInfo: {}, dashYear: new Date().getFullYear(), memberSearch: '', memberSort: 'room', memberFilter: 'active',
   roomFilter: 'all', search: '', loading: true, period: currentPeriod(), auditLogs: [],
 };
 
+function memberNotifyForm(user) {
+  if (!user) return;
+  const nowVN = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
+  const hh = String(nowVN.getHours()).padStart(2, '0');
+  const mm = String(nowVN.getMinutes()).padStart(2, '0');
+  const templates = [
+    ['Giữ yên lặng', `Bây giờ là ${hh}h${mm}, vui lòng giữ yên lặng.`],
+    ['Giữ gìn vệ sinh chung', 'Dọn dẹp trước phòng mình gọn gàng, đổ rác đúng nơi quy định.'],
+    ['Đảm bảo an ninh', 'Luôn đóng cổng khi ra vào, để xe đúng nơi quy định.'],
+  ];
+  openModal(`<h2>Gửi thông báo — ${esc(user.displayName || user.username || '')}</h2>
+  <div class="notify-templates">${templates.map(([label, text], i) =>
+    `<button type="button" class="btn soft notify-tpl" data-text="${esc(text)}">${label}</button>`).join('')}</div>
+  <div class="field" style="margin-top:12px"><label>Nội dung gửi</label>
+  <textarea class="input" id="notify-text" rows="3" placeholder="Chọn mẫu ở trên hoặc tự ghi nội dung cần nhắc…"></textarea></div>
+  <div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
+  <button type="button" class="btn primary" id="notify-send">Gửi tin</button></div>`);
+  document.querySelectorAll('.notify-tpl').forEach((btn) => btn.addEventListener('click', () => {
+    document.querySelectorAll('.notify-tpl').forEach((b) => b.classList.remove('selected'));
+    btn.classList.add('selected');
+    $('#notify-text').value = btn.dataset.text;
+  }));
+  $('#notify-send').addEventListener('click', async () => {
+    const text = $('#notify-text').value.trim();
+    if (!text) return toast('Hãy chọn mẫu hoặc nhập nội dung.', 'error');
+    try {
+      const res = await callFunction('sendMemberNotification', { uid: user.id, text });
+      if (res?.sent) { closeModal(); toast(`Đã gửi thông báo tới ${res.sent} thiết bị.`); }
+      else toast('Người thuê chưa bật thông báo trên app nên chưa gửi được.', 'error');
+    } catch (e) { toast(e.message || 'Chưa gửi được thông báo.', 'error'); }
+  });
+}
 async function sendInvoicePush(invoiceId) {
   try {
     const res = await callFunction('sendInvoiceNotification', { invoiceId });
@@ -234,7 +266,7 @@ function renderLogin() {
   appEl.innerHTML = `
   <main class="login-wrap"><section class="login-card">
     <img class="brand-logo" src="icons/icon-192.png" alt="KOMATI Rent">
-    <h1>KOMATI Rent</h1>
+    <h1>KOMATI Rent</h1><p class="login-slogan">Chuẩn hóa vận hành, an tâm lưu trú.</p>
     <form id="login-form">
       ${field('Tên đăng nhập hoặc số điện thoại', 'username', '', 'required autocomplete="username" placeholder="Ví dụ: tenant1"')}
       ${field('Mật khẩu', 'password', '', 'required autocomplete="current-password"', 'password')}
@@ -403,7 +435,7 @@ function shell(nav, title, subtitle, content) {
     </aside>
     <main class="main">
       <div class="topbar"><div><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></div>
-      <span class="badge">KOMATI Rent</span></div>
+      </div>
       ${content}
     </main>
   </div>
@@ -620,8 +652,7 @@ function adminSettings() {
       <label class="btn soft">Tải lên file hợp đồng (mẫu) (.docx)<input type="file" id="contract-template-file" accept=".docx" hidden></label>
       <span class="muted small" id="template-status">${s.contractTemplateName ? `Đã tải: ${esc(s.contractTemplateName)}` : 'Chưa tải file mẫu, dùng mẫu mặc định.'}</span>
     </div>
-    <div class="field" style="margin-top:12px"><label>Khóa thông báo đẩy (VAPID Key — Firebase Console → Project settings → Cloud Messaging → Web Push certificates)</label>
-    <input class="input" name="fcmVapidKey" value="${esc(s.fcmVapidKey || '')}" placeholder="Dán VAPID key để người thuê nhận thông báo màn hình khóa"></div>
+    <input type="hidden" name="fcmVapidKey" value="${esc(s.fcmVapidKey || '')}">
   </article>
   <article class="card"><h2>Đơn giá và Thuế</h2>
     <div class="money-grid money-grid-5">
@@ -1360,7 +1391,13 @@ function occupantForm(occupant = {}, presetRoomId = '') {
     ${field('Số CCCD', 'cccd', '', 'placeholder="Nhập để lưu 4 số cuối đã che"')}
     ${field('Ngày vào ở', 'moveInDate', occupant.moveInDate || todayIso(), 'required', 'date')}
     ${selectField('Vai trò', 'isRepresentative', [['false', 'Người ở'], ['true', 'Người đại diện']], String(Boolean(occupant.isRepresentative)))}
-  </div><div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
+  </div>
+  ${occupant.id ? (() => { const acc = state.users.find((u) => u.role === 'tenant' && u.roomId === occupant.roomId);
+    return acc && state.profile.role === 'admin' ? `<div class="danger-zone">
+    <button type="button" class="btn ${acc.status === 'locked' ? 'soft' : 'warn'}" data-action="account-toggle" data-id="${acc.id}">${acc.status === 'locked' ? 'Mở khóa' : 'Tạm khóa'}</button>
+    <button type="button" class="btn ghost" data-action="account-reset" data-id="${acc.id}">Đặt lại MK</button>
+    <button type="button" class="btn danger" data-action="account-delete" data-id="${acc.id}">Xóa TK</button></div>` : ''; })() : ''}
+  <div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
   <button class="btn primary" type="submit">Lưu người ở</button></div></form>`);
   $('#occupant-form').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -1595,7 +1632,7 @@ document.addEventListener('click', async (event) => {
     if (action === 'occupant-edit') occupantForm(state.occupants.find((o) => o.id === id));
     if (action === 'occupant-moveout') {
       const occupant = state.occupants.find((o) => o.id === id);
-      confirmModal('Cho người ở chuyển đi?', `${occupant.fullName} sẽ chuyển khỏi phòng ${roomById(occupant.roomId)?.code || ''}. Lịch sử vẫn được lưu.`, 'Chuyển đi', async () => {
+      confirmModal('Trả phòng?', `${occupant.fullName} sẽ trả phòng ${roomById(occupant.roomId)?.code || ''}. Lịch sử vẫn được lưu.`, 'Trả phòng', async () => {
         await applyWrites([{ collection: 'occupants', id, data: { status: 'moved_out', moveOutDate: todayIso() } }]);
         render(); toast('Đã ghi nhận chuyển đi.');
       });
@@ -1625,6 +1662,7 @@ document.addEventListener('click', async (event) => {
     if (action === 'meter-entry') meterEntryForm();
     if (action === 'invoice-send') sendInvoicePush(id);
     if (action === 'enable-push') enablePush();
+    if (action === 'member-notify') memberNotifyForm(state.users.find((u) => u.id === id));
     if (action === 'invoice-detail-tenant') invoiceDetailModal(state.invoices.find((i) => i.id === id), false);
     if (action === 'invoice-edit') invoiceEditForm(state.invoices.find((i) => i.id === id));
     if (action === 'invoice-delete') {
@@ -1926,11 +1964,9 @@ function adminMembers() {
       <td>${contract ? `Đến ${dateText(contract.endDate)}` : '—'}</td>
       <td class="member-actions">
       ${contract ? `<button class="btn soft" data-action="contract-view" data-id="${contract.id}">Hợp đồng</button>` : ''}
-      ${isOwner && acc ? `<button class="btn ghost" data-action="account-reset" data-id="${acc.id}">Đặt lại MK</button>
-      <button class="btn ${acc.status === 'locked' ? 'soft' : 'warn'}" data-action="account-toggle" data-id="${acc.id}">${acc.status === 'locked' ? 'Mở khóa' : 'Khóa'}</button>
-      <button class="btn danger" data-action="account-delete" data-id="${acc.id}">Xóa TK</button>` : ''}
       <button class="btn ghost" data-action="occupant-edit" data-id="${o.id}">Sửa</button>
-      ${o.status === 'active' ? `<button class="btn danger" data-action="occupant-moveout" data-id="${o.id}">Chuyển đi</button>` : ''}
+      ${acc ? `<button class="btn ghost" data-action="member-notify" data-id="${acc.id}">Gửi thông báo</button>` : ''}
+      ${o.status === 'active' ? `<button class="btn danger" data-action="occupant-moveout" data-id="${o.id}">Trả phòng</button>` : ''}
       </td></tr>`; }).join('')}
     </tbody></table></div>` : '<div class="empty">Chưa có thành viên phù hợp.</div>'}`;
 }

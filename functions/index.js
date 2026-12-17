@@ -372,3 +372,31 @@ exports.remindUnpaidInvoices = onSchedule(
     }
   },
 );
+
+exports.sendMemberNotification = onCall(FUNCTION_OPTIONS, async (request) => {
+  const actor = await requireStaff(request);
+  const uid = String(request.data?.uid || '');
+  const text = String(request.data?.text || '').trim().slice(0, 500);
+  if (!uid || !text) throw new HttpsError('invalid-argument', 'Thiếu người nhận hoặc nội dung.');
+  const snap = await db.collection('users').doc(uid).get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Không tìm thấy tài khoản người thuê.');
+  const target = snap.data();
+  const tokens = target.fcmTokens || [];
+  let sent = 0;
+  if (tokens.length) {
+    const res = await getMessaging().sendEachForMulticast({
+      tokens,
+      notification: { title: 'Thông báo từ chủ trọ', body: text },
+      data: { url: 'https://dangthaivn.github.io/komati-rent/' },
+      webpush: { fcmOptions: { link: 'https://dangthaivn.github.io/komati-rent/' } },
+    });
+    sent = res.successCount;
+  }
+  await db.collection('auditLogs').add({
+    action: 'memberNotification', actorId: request.auth.uid,
+    actorName: actor.displayName || actor.username || '',
+    summary: `Gửi thông báo cho ${target.displayName || target.username || ''}: ${text}${sent ? '' : ' (chưa bật thông báo)'}`,
+    createdAt: new Date().toISOString(),
+  });
+  return { sent };
+});
