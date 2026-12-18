@@ -340,3 +340,15 @@ img,canvas{max-width:100%}
   .meter-table .meter-note{width:100%;max-width:100%;min-width:0;box-sizing:border-box;flex:1 1 auto}
   .meter-table .input{max-width:100%;box-sizing:border-box}
 }
+.meter-pager{display:none}
+@media(max-width:768px){
+  .meter-pager{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px}
+  .meter-wrap{max-height:none;overflow:visible;scroll-snap-type:none}
+  .meter-table tr{display:none;width:100%;overflow:hidden;box-sizing:border-box}
+  .meter-table tr.meter-current{display:block}
+  .meter-table td[data-label="Ghi chú"]{display:grid;grid-template-columns:92px minmax(0,1fr);gap:8px;align-items:center}
+  .meter-table td[data-label="Ghi chú"]::before{flex:none}
+  .meter-table .input{width:100% !important;max-width:100% !important;min-width:0 !important;box-sizing:border-box !important}
+  .meter-table .meter-input{width:96px !important}
+  .meter-table .meter-input.money-input{width:110px !important}
+}

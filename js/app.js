@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v30';
+const APP_VERSION = 'v31';
 
 const state = {
   fb: null,
@@ -912,6 +912,8 @@ function meterEntryForm() {
   openModal(`<h2>Chốt điện nước ${periodLabel(period)}</h2>
   <p class="muted meter-desc">Chỉ số cũ tự lấy từ hóa đơn tháng trước (hoặc chỉ số đầu hợp đồng). Phí vệ sinh/wifi/phí dịch vụ điền sẵn từ Cài đặt, sửa trực tiếp từng dòng được. Phòng đã có hóa đơn tháng này bị khóa, không tạo trùng.</p>
   <form id="meter-form"><input class="input meter-search" id="meter-search" placeholder="Tìm mã phòng...">
+  <div class="meter-pager"><button type="button" class="btn soft" id="meter-prev">◀ Phòng trước</button>
+  <b id="meter-index">1 / 1</b><button type="button" class="btn soft" id="meter-next">Phòng sau ▶</button></div>
   <div class="table-wrap meter-wrap"><table class="meter-table"><thead><tr>
     <th>Phòng</th><th>Điện cũ → mới</th><th>Nước cũ → mới</th><th>Phí vệ sinh</th><th>Wifi</th><th>Phí dịch vụ</th><th>Tổng tiền</th><th>Ghi chú</th></tr></thead><tbody>
   ${occupied.map((room) => {
@@ -950,12 +952,30 @@ function meterEntryForm() {
       } catch (e) { el.textContent = '—'; }
     });
   };
-  $('#meter-search').addEventListener('input', (e) => {
-    const kw = e.target.value.trim().toLowerCase();
-    $('#meter-form').querySelectorAll('tr[data-room-code]').forEach((tr) => {
-      tr.style.display = !kw || tr.dataset.roomCode.toLowerCase().includes(kw) ? '' : 'none';
-    });
-  });
+  const meterRows = [...$('#meter-form').querySelectorAll('tr[data-room-code]')];
+  let meterIdx = 0;
+  const showMeter = () => {
+    const kw = $('#meter-search').value.trim().toLowerCase();
+    const visible = meterRows.filter((tr) => !kw || tr.dataset.roomCode.toLowerCase().includes(kw));
+    meterIdx = Math.max(0, Math.min(meterIdx, visible.length - 1));
+    meterRows.forEach((tr) => tr.classList.toggle('meter-current', visible[meterIdx] === tr));
+    $('#meter-index').textContent = visible.length ? `${meterIdx + 1} / ${visible.length}` : '0 / 0';
+    $('#meter-prev').disabled = meterIdx <= 0;
+    $('#meter-next').disabled = meterIdx >= visible.length - 1;
+  };
+  $('#meter-search').addEventListener('input', () => { meterIdx = 0; showMeter(); });
+  $('#meter-prev').addEventListener('click', () => { meterIdx -= 1; showMeter(); });
+  $('#meter-next').addEventListener('click', () => { meterIdx += 1; showMeter(); });
+  let touchY = null;
+  const wrap = $('#meter-form').querySelector('.meter-wrap');
+  wrap.addEventListener('touchstart', (e) => { touchY = e.touches[0].clientY; }, { passive: true });
+  wrap.addEventListener('touchend', (e) => {
+    if (touchY == null || e.target.closest('input,button')) return;
+    const dy = e.changedTouches[0].clientY - touchY; touchY = null;
+    if (dy < -60) { meterIdx += 1; showMeter(); }
+    else if (dy > 60) { meterIdx -= 1; showMeter(); }
+  }, { passive: true });
+  showMeter();
   $('#meter-form').addEventListener('input', recalcMeter);
   $('#meter-form').querySelectorAll('[data-ocr]').forEach((btn) => btn.addEventListener('click', () => {
     const picker = document.createElement('input');
