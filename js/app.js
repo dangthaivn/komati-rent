@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v36';
+const APP_VERSION = 'v37';
 
 const state = {
   fb: null,
@@ -868,41 +868,69 @@ async function readMeterPhoto(file) {
     s.onload = resolve; s.onerror = reject; document.head.appendChild(s);
   });
   const bmp = await createImageBitmap(file);
-  const bands = [[0.18, 0.10, 0.82, 0.30], [0.10, 0.06, 0.90, 0.36], [0.05, 0.08, 0.95, 0.38], [0, 0, 1, 0.5]];
-  const candidates = [];
-  for (const [x0, y0, x1, y1] of bands) {
-    for (const invert of [true, false]) {
-      const canvas = document.createElement('canvas');
-      const w = Math.round(bmp.width * (x1 - x0)), h = Math.round(bmp.height * (y1 - y0));
-      const scale = Math.min(3, 1800 / Math.max(w, 1));
-      canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(bmp, bmp.width * x0, bmp.height * y0, w, h, 0, 0, canvas.width, canvas.height);
-      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      for (let i = 0; i < img.data.length; i += 4) {
-        const g = 0.3 * img.data[i] + 0.59 * img.data[i + 1] + 0.11 * img.data[i + 2];
-        let v = g > 140 ? 255 : 0;
-        if (invert) v = 255 - v;
-        img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
-      }
-      ctx.putImageData(img, 0, 0);
-      const { data } = await window.Tesseract.recognize(canvas, 'eng',
-        { tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '7' });
-      (String(data.text || '').match(/\d[\d\s]{2,}\d/g) || [])
-        .map((r) => r.replace(/\D/g, ''))
-        .filter((d) => d.length >= 5 && d.length <= 6)
-        .forEach((d) => candidates.push(d));
-    }
-    const six = candidates.filter((d) => d.length === 6);
-    if (six.length) {
-      const counts = {};
-      six.forEach((d) => { counts[d] = (counts[d] || 0) + 1; });
-      const best = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
-      return parseInt(best.slice(0, -1), 10);
-    }
+  const W = bmp.width, H = bmp.height;
+  const probe = document.createElement('canvas');
+  probe.width = 400; probe.height = Math.round(400 * H / W);
+  const pctx = probe.getContext('2d', { willReadFrequently: true });
+  pctx.drawImage(bmp, 0, 0, probe.width, probe.height);
+  const pd = pctx.getImageData(0, 0, probe.width, probe.height).data;
+  const gray = (x, y) => { const i = (y * probe.width + x) * 4;
+    return 0.3 * pd[i] + 0.59 * pd[i + 1] + 0.11 * pd[i + 2]; };
+  // Find the dark digit strip: rows in upper 60% with many dark pixels
+  let best = null;
+  for (let y = 0; y < probe.height * 0.6; y += 2) {
+    let dark = 0;
+    for (let x = 0; x < probe.width; x += 2) if (gray(x, y) < 70) dark += 1;
+    if (!best || dark > best.dark) best = { y, dark };
   }
-  const five = candidates.filter((d) => d.length === 5);
-  return five.length ? parseInt(five[0], 10) : null;
+  const strips = [];
+  if (best && best.dark > probe.width * 0.12) {
+    let y0 = best.y, y1 = best.y;
+    const rowDark = (y) => { let d = 0;
+      for (let x = 0; x < probe.width; x += 2) if (gray(x, y) < 70) d += 1; return d; };
+    while (y0 > 0 && rowDark(y0 - 2) > probe.width * 0.10) y0 -= 2;
+    while (y1 < probe.height - 2 && rowDark(y1 + 2) > probe.width * 0.10) y1 += 2;
+    strips.push([0.08, y0 / probe.height, 0.92, y1 / probe.height]);
+  }
+  strips.push([0.15, 0.10, 0.85, 0.32], [0.05, 0.06, 0.95, 0.40]);
+  const ocrCanvas = async (canvas, psm) => {
+    const { data } = await window.Tesseract.recognize(canvas, 'eng',
+      { tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: psm });
+    return String(data.text || '').replace(/\D/g, '');
+  };
+  for (const [x0, y0, x1, y1] of strips) {
+    const w = Math.round(W * (x1 - x0)), h = Math.round(H * (y1 - y0));
+    if (w < 60 || h < 12) continue;
+    const scale = Math.min(3, 1600 / w);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(bmp, W * x0, H * y0, w, h, 0, 0, canvas.width, canvas.height);
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const g = 0.3 * img.data[i] + 0.59 * img.data[i + 1] + 0.11 * img.data[i + 2];
+      const v = g > 110 ? 0 : 255; // white digits on black -> black on white
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+    }
+    ctx.putImageData(img, 0, 0);
+    const whole = await ocrCanvas(canvas, '7');
+    if (whole.length === 6) return parseInt(whole.slice(0, -1), 10);
+    if (whole.length === 5) return parseInt(whole, 10);
+    // Per-cell OCR: digits sit in right ~55% of strip, 6 cells
+    let digits = '';
+    const cellW = canvas.width * 0.55 / 6;
+    for (let c = 0; c < 6; c += 1) {
+      const cell = document.createElement('canvas');
+      cell.width = Math.round(cellW); cell.height = canvas.height;
+      cell.getContext('2d').drawImage(canvas, canvas.width * 0.40 + c * cellW, 0,
+        cellW, canvas.height, 0, 0, cell.width, cell.height);
+      const d = await ocrCanvas(cell, '10');
+      digits += d ? d[0] : '';
+    }
+    if (digits.length === 6) return parseInt(digits.slice(0, -1), 10);
+    if (digits.length === 5) return parseInt(digits, 10);
+  }
+  return null;
 }
 function meterEntryForm() {
   const occupied = state.rooms.filter((r) => r.status === 'occupied' && activeContractForRoom(r.id))
