@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v29';
+const APP_VERSION = 'v30';
 
 const state = {
   fb: null,
@@ -868,33 +868,41 @@ async function readMeterPhoto(file) {
     s.onload = resolve; s.onerror = reject; document.head.appendChild(s);
   });
   const bmp = await createImageBitmap(file);
-  const bands = [[0.05, 0.08, 0.95, 0.38], [0, 0, 1, 0.5], [0, 0, 1, 1]];
+  const bands = [[0.18, 0.10, 0.82, 0.30], [0.10, 0.06, 0.90, 0.36], [0.05, 0.08, 0.95, 0.38], [0, 0, 1, 0.5]];
+  const candidates = [];
   for (const [x0, y0, x1, y1] of bands) {
-    const canvas = document.createElement('canvas');
-    const w = Math.round(bmp.width * (x1 - x0)), h = Math.round(bmp.height * (y1 - y0));
-    const scale = Math.min(2, 1600 / Math.max(w, 1));
-    canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(bmp, bmp.width * x0, bmp.height * y0, w, h, 0, 0, canvas.width, canvas.height);
-    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    for (let i = 0; i < img.data.length; i += 4) {
-      const g = 0.3 * img.data[i] + 0.59 * img.data[i + 1] + 0.11 * img.data[i + 2];
-      const v = g > 150 ? 255 : 0;
-      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+    for (const invert of [true, false]) {
+      const canvas = document.createElement('canvas');
+      const w = Math.round(bmp.width * (x1 - x0)), h = Math.round(bmp.height * (y1 - y0));
+      const scale = Math.min(3, 1800 / Math.max(w, 1));
+      canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(bmp, bmp.width * x0, bmp.height * y0, w, h, 0, 0, canvas.width, canvas.height);
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      for (let i = 0; i < img.data.length; i += 4) {
+        const g = 0.3 * img.data[i] + 0.59 * img.data[i + 1] + 0.11 * img.data[i + 2];
+        let v = g > 140 ? 255 : 0;
+        if (invert) v = 255 - v;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+      }
+      ctx.putImageData(img, 0, 0);
+      const { data } = await window.Tesseract.recognize(canvas, 'eng',
+        { tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '7' });
+      (String(data.text || '').match(/\d[\d\s]{2,}\d/g) || [])
+        .map((r) => r.replace(/\D/g, ''))
+        .filter((d) => d.length >= 5 && d.length <= 6)
+        .forEach((d) => candidates.push(d));
     }
-    ctx.putImageData(img, 0, 0);
-    const { data } = await window.Tesseract.recognize(canvas, 'eng',
-      { tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '6' });
-    const runs = (String(data.text || '').match(/\d[\d\s]{2,}\d/g) || [])
-      .map((r) => r.replace(/\D/g, '')).filter((d) => d.length >= 4 && d.length <= 6)
-      .sort((a, b) => Math.abs(b.length - 6) - Math.abs(a.length - 6));
-    for (let digits of runs) {
-      if (digits.length === 6) digits = digits.slice(0, -1);
-      const value = parseInt(digits, 10);
-      if (Number.isFinite(value) && value > 0) return value;
+    const six = candidates.filter((d) => d.length === 6);
+    if (six.length) {
+      const counts = {};
+      six.forEach((d) => { counts[d] = (counts[d] || 0) + 1; });
+      const best = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
+      return parseInt(best.slice(0, -1), 10);
     }
   }
-  return null;
+  const five = candidates.filter((d) => d.length === 5);
+  return five.length ? parseInt(five[0], 10) : null;
 }
 function meterEntryForm() {
   const occupied = state.rooms.filter((r) => r.status === 'occupied' && activeContractForRoom(r.id))
@@ -1471,7 +1479,7 @@ function occupantForm(occupant = {}, presetRoomId = '') {
   const occupiedRooms = state.rooms.filter((room) => room.status === 'occupied');
   if (!occupiedRooms.length) return toast('Chưa có phòng đang thuê để thêm người ở.', 'error');
   openModal(`<h2>${occupant.id ? 'Sửa người ở' : 'Thêm người ở'}</h2>
-  <p class="muted">CCCD chỉ lưu dạng che một phần, ví dụ ******1234.</p>
+  <p class="muted">Danh sách ngoài hiện dạng che ******1234; ô này hiện số đã lưu để sửa khi nhập sai.</p>
   <form id="occupant-form"><div class="form-grid">
     ${selectField('Phòng', 'roomId', occupiedRooms.map((r) => [r.id, r.code]), occupant.roomId || presetRoomId)}
     ${field('Họ tên', 'fullName', occupant.fullName || '', 'required')}
