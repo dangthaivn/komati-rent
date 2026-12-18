@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v25';
+const APP_VERSION = 'v26';
 
 const state = {
   fb: null,
@@ -642,7 +642,7 @@ function adminSettings() {
   <article class="card"><h2>Thông tin</h2>
     <div class="house-info-grid">
       ${field('Tên nhà trọ', 'houseName', s.houseName || 'KOMATI Rent', 'required')}
-      ${field('Số điện thoại', 'phone', s.phone || '', 'inputmode="tel" autocomplete="tel"')}
+      ${field('Số điện thoại', 'phone', prefill.phone || s.phone || '', 'inputmode="tel" autocomplete="tel"')}
       ${field('Địa chỉ nhà trọ', 'address', s.address || '')}
     </div>
     <div class="template-upload">
@@ -861,6 +861,40 @@ function adminInvoices() {
     ${invoiceDebt(i) > 0 ? `<button class="btn primary" data-action="payment-add" data-id="${i.id}">Thu tiền</button>` : ''}</td></tr>`).join('')}
     </tbody></table></div>` : `<div class="empty">Chưa có hóa đơn ${periodLabel(period)}. Bấm “Chốt điện nước & tạo hóa đơn”.</div>`}`;
 }
+async function readMeterPhoto(file) {
+  if (!window.Tesseract) await new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    s.onload = resolve; s.onerror = reject; document.head.appendChild(s);
+  });
+  const bmp = await createImageBitmap(file);
+  const bands = [[0.05, 0.08, 0.95, 0.38], [0, 0, 1, 0.5], [0, 0, 1, 1]];
+  for (const [x0, y0, x1, y1] of bands) {
+    const canvas = document.createElement('canvas');
+    const w = Math.round(bmp.width * (x1 - x0)), h = Math.round(bmp.height * (y1 - y0));
+    const scale = Math.min(2, 1600 / Math.max(w, 1));
+    canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(bmp, bmp.width * x0, bmp.height * y0, w, h, 0, 0, canvas.width, canvas.height);
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const g = 0.3 * img.data[i] + 0.59 * img.data[i + 1] + 0.11 * img.data[i + 2];
+      const v = g > 150 ? 255 : 0;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+    }
+    ctx.putImageData(img, 0, 0);
+    const { data } = await window.Tesseract.recognize(canvas, 'eng',
+      { tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '6' });
+    const runs = String(data.text || '').match(/\d[\d\s]{2,}\d/g) || [];
+    for (const run of runs) {
+      let digits = run.replace(/\D/g, '');
+      if (digits.length >= 6) digits = digits.slice(0, -1);
+      const value = parseInt(digits, 10);
+      if (digits.length >= 3 && Number.isFinite(value)) return value;
+    }
+  }
+  return null;
+}
 function meterEntryForm() {
   const occupied = state.rooms.filter((r) => r.status === 'occupied' && activeContractForRoom(r.id));
   if (!occupied.length) return toast('Chưa có phòng đang thuê.', 'error');
@@ -878,8 +912,8 @@ function meterEntryForm() {
     const wifi = state.settings.wifiFee ?? contract.wifiFee ?? 0;
     const service = state.settings.defaultServiceFee ?? contract.monthlyServiceFee ?? 0;
     return `<tr><td><b>${esc(room.code)}</b>${exists ? '<div><span class="badge amber">Đã có hóa đơn</span></div>' : ''}</td>
-    <td class="nowrap">${old.electricOld} → <input class="input meter-input" name="e_${room.id}" type="number" step="1" min="0" value="${old.electricOld}" ${dis}></td>
-    <td class="nowrap">${old.waterOld} → <input class="input meter-input" name="w_${room.id}" type="number" step="1" min="0" value="${old.waterOld}" ${dis}></td>
+    <td class="nowrap">${old.electricOld} → <input class="input meter-input" name="e_${room.id}" type="number" step="1" min="0" value="${old.electricOld}" ${dis}> <button type="button" class="btn ghost ocr-btn" data-ocr="e_${room.id}" title="Chụp/tải ảnh đồng hồ điện" ${dis}>📷</button></td>
+    <td class="nowrap">${old.waterOld} → <input class="input meter-input" name="w_${room.id}" type="number" step="1" min="0" value="${old.waterOld}" ${dis}> <button type="button" class="btn ghost ocr-btn" data-ocr="w_${room.id}" title="Chụp/tải ảnh đồng hồ nước" ${dis}>📷</button></td>
     <td>${moneyInputHtml(`c_${room.id}`, cleaning, dis)}</td>
     <td>${moneyInputHtml(`wf_${room.id}`, wifi, dis)}</td>
     <td>${moneyInputHtml(`o_${room.id}`, service, dis)}</td>
@@ -906,6 +940,22 @@ function meterEntryForm() {
     });
   };
   $('#meter-form').addEventListener('input', recalcMeter);
+  $('#meter-form').querySelectorAll('[data-ocr]').forEach((btn) => btn.addEventListener('click', () => {
+    const picker = document.createElement('input');
+    picker.type = 'file'; picker.accept = 'image/*'; picker.setAttribute('capture', 'environment');
+    picker.addEventListener('change', async () => {
+      const file = picker.files?.[0]; if (!file) return;
+      btn.disabled = true; btn.textContent = '⏳';
+      try {
+        const value = await readMeterPhoto(file);
+        if (value == null) toast('Chưa đọc được chỉ số, Sếp kiểm tra ảnh hoặc nhập tay giúp Sen.', 'error');
+        else { const input = $('#meter-form').elements[btn.dataset.ocr]; input.value = value; recalcMeter();
+          toast(`Đã đọc chỉ số ${value}. Sếp kiểm tra lại trước khi tạo hóa đơn.`); }
+      } catch (e) { toast('Chưa đọc được ảnh, Sếp nhập tay giúp Sen.', 'error'); }
+      btn.disabled = false; btn.textContent = '📷';
+    });
+    picker.click();
+  }));
   recalcMeter();
   $('#meter-form').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -1416,8 +1466,8 @@ function occupantForm(occupant = {}, presetRoomId = '') {
   <form id="occupant-form"><div class="form-grid">
     ${selectField('Phòng', 'roomId', occupiedRooms.map((r) => [r.id, r.code]), occupant.roomId || presetRoomId)}
     ${field('Họ tên', 'fullName', occupant.fullName || '', 'required')}
-    ${field('Số điện thoại', 'phone', occupant.phone || '', 'inputmode="tel"')}
-    ${field('Số CCCD', 'cccd', '', 'placeholder="Nhập để lưu 4 số cuối đã che"')}
+    ${field('Số điện thoại', 'phone', prefill.phone || occupant.phone || '', 'inputmode="tel"')}
+    ${field('Số CCCD', 'cccd', prefill.cccd || occupant.cccdFull || occupant.cccdMasked || '', 'inputmode="numeric" maxlength="12" placeholder="Số CCCD"')}
     ${field('Ngày vào ở', 'moveInDate', occupant.moveInDate || todayIso(), 'required', 'date')}
     ${selectField('Vai trò', 'isRepresentative', [['false', 'Người ở'], ['true', 'Người đại diện']], String(Boolean(occupant.isRepresentative)))}
   </div>
@@ -1439,7 +1489,8 @@ function occupantForm(occupant = {}, presetRoomId = '') {
     const id = occupant.id || uid();
     await applyWrites([{ collection: 'occupants', id, data: {
       roomId: data.roomId, contractId: contract.id, fullName: data.fullName.trim(), phone: data.phone.trim(),
-      cccdMasked: data.cccd ? maskCccd(data.cccd) : (occupant.cccdMasked || ''),
+      cccdMasked: data.cccd && !data.cccd.includes('*') ? maskCccd(data.cccd) : (occupant.cccdMasked || maskCccd(data.cccd)),
+      cccdFull: data.cccd && !data.cccd.includes('*') ? data.cccd.trim() : (occupant.cccdFull || ''),
       moveInDate: data.moveInDate, moveOutDate: null, isRepresentative: data.isRepresentative === 'true',
       status: 'active', createdAt: occupant.createdAt || new Date().toISOString(),
     } }]);
@@ -1596,8 +1647,8 @@ function accountForm() {
     ${selectField('Vai trò', 'role', [['tenant', 'Người thuê'], ['manager', 'Quản lý']])}
     ${selectField('Phòng (chỉ Người thuê)', 'roomId', occupied.map((r) => [r.id, r.code]))}
     ${field('Họ tên', 'displayName', '', 'required')}
-    ${field('Tên đăng nhập', 'username', '', 'required pattern="[a-zA-Z0-9._-]+" placeholder="Ví dụ: 0901000001"')}
-    ${field('Số điện thoại', 'phone', '', 'inputmode="tel"')}
+    ${field('Tên đăng nhập', 'username', prefill.username || '', 'required pattern="[a-zA-Z0-9._-]+" placeholder="Ví dụ: 0901000001"')}
+    ${field('Số điện thoại', 'phone', prefill.phone || '', 'inputmode="tel"')}
     ${field('Mật khẩu tạm', 'password', '', 'required minlength="8" autocomplete="new-password"', 'password')}
   </div><div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
   <button class="btn primary" type="submit">Cấp tài khoản</button></div></form>`);
@@ -2010,12 +2061,12 @@ function ownerInfoForm() {
   const o = state.ownerInfo || {};
   openModal(`<h2>Nhập thông tin chủ nhà</h2>
   <form id="owner-form"><div class="form-grid">
-    ${field('Họ và Tên', 'fullName', o.fullName || '', 'required')}
+    ${field('Họ và Tên', 'fullName', prefill.fullName || o.fullName || '', 'required')}
     ${field('Địa chỉ thường trú', 'address', o.address || '')}
-    ${field('Số điện thoại', 'phone', o.phone || '', 'inputmode="tel"')}
+    ${field('Số điện thoại', 'phone', prefill.phone || o.phone || '', 'inputmode="tel"')}
     ${field('CCCD', 'cccd', o.cccd || '', 'inputmode="numeric" maxlength="12"')}
-    ${field('Ngày tháng năm sinh', 'dateOfBirth', o.dateOfBirth || '', '', 'date')}
-    ${field('Ngày cấp CCCD', 'cccdIssueDate', o.cccdIssueDate || '', '', 'date')}
+    ${field('Ngày tháng năm sinh', 'dateOfBirth', prefill.dateOfBirth || o.dateOfBirth || '', '', 'date')}
+    ${field('Ngày cấp CCCD', 'cccdIssueDate', prefill.cccdIssueDate || o.cccdIssueDate || '', '', 'date')}
   </div><div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
   <button class="btn primary" type="submit">Lưu thông tin chủ nhà</button></div></form>`);
   $('#owner-form').addEventListener('submit', async (event) => {
@@ -2029,10 +2080,10 @@ function ownerInfoForm() {
 function managerAddForm() {
   openModal(`<h2>Thêm quản lý</h2>
   <form id="manager-form"><div class="form-grid">
-    ${field('Họ và Tên', 'fullName', '', 'required')}
-    ${field('Số điện thoại', 'phone', '', 'required inputmode="tel"')}
-    ${field('Tên đăng nhập', 'username', '', 'required pattern="[A-Za-z0-9._-]+"')}
-    ${field('Mật khẩu', 'password', 'Ko12345@', 'required minlength="8" autocomplete="new-password"', 'password')}
+    ${field('Họ và Tên', 'fullName', prefill.fullName || '', 'required')}
+    ${field('Số điện thoại', 'phone', prefill.phone || '', 'required inputmode="tel"')}
+    ${field('Tên đăng nhập', 'username', prefill.username || '', 'required pattern="[A-Za-z0-9._-]+"')}
+    ${field('Mật khẩu', 'password', prefill.password || 'Ko12345@', 'required minlength="8" autocomplete="new-password"', 'password')}
   </div><div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
   <button class="btn primary" type="submit">Tạo tài khoản Quản lý</button></div></form>`);
   const form = $('#manager-form');
@@ -2058,7 +2109,7 @@ function managerAddForm() {
     } catch (e) { toast(e.message || 'Chưa tạo được tài khoản.', 'error'); }
   });
 }
-async function memberAddForm(preselectRoomId = '') {
+async function memberAddForm(preselectRoomId = '', prefill = {}) {
   const provinces = await loadVnAdmin().catch(() => []);
   const vacant = state.rooms.filter((r) => r.status === 'vacant');
   const occupied = state.rooms.filter((r) => r.status === 'occupied');
@@ -2069,21 +2120,21 @@ async function memberAddForm(preselectRoomId = '') {
       ${vacant.map((r) => `<option value="${r.id}" ${r.id === preselectRoomId ? 'selected' : ''}>${esc(r.code)} (trống)</option>`).join('')}
       ${occupied.map((r) => `<option value="${r.id}">${esc(r.code)} (ở ghép)</option>`).join('')}
     </select></div>
-    ${field('Họ và Tên', 'fullName', '', 'required')}
-    ${field('Số điện thoại', 'phone', '', 'required inputmode="tel"')}
-    ${field('Số CCCD', 'cccd', '', 'inputmode="numeric" maxlength="12"')}
-    ${field('Ngày tháng năm sinh', 'dateOfBirth', '', '', 'date')}
-    ${field('Ngày cấp CCCD', 'cccdIssueDate', '', '', 'date')}
+    ${field('Họ và Tên', 'fullName', prefill.fullName || '', 'required')}
+    ${field('Số điện thoại', 'phone', prefill.phone || '', 'required inputmode="tel"')}
+    ${field('Số CCCD', 'cccd', prefill.cccd || '', 'inputmode="numeric" maxlength="12"')}
+    ${field('Ngày tháng năm sinh', 'dateOfBirth', prefill.dateOfBirth || '', '', 'date')}
+    ${field('Ngày cấp CCCD', 'cccdIssueDate', prefill.cccdIssueDate || '', '', 'date')}
     <div class="field full"><label>Địa chỉ</label><div class="address-grid">
-      <input class="input" name="street" placeholder="Số nhà và tên đường">
+      <input class="input" name="street" placeholder="Số nhà và tên đường" value="${esc(prefill.street || '')}">
       <select class="input" name="province" id="member-province"><option value="">Tỉnh / Thành phố</option>
-      ${provinces.map((p) => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('')}</select>
+      ${provinces.map((p) => `<option value="${esc(p.name)}" ${p.name === prefill.province ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
       <select class="input" name="ward" id="member-ward"><option value="">Xã / Phường</option></select>
     </div></div>
-    ${field('Ngày vào ở', 'moveInDate', todayIso(), 'required', 'date')}
+    ${field('Ngày vào ở', 'moveInDate', prefill.moveInDate || todayIso(), 'required', 'date')}
     <input type="hidden" name="role" value="tenant">
-    ${field('Tên đăng nhập', 'username', '', 'required pattern="[A-Za-z0-9._-]+"')}
-    ${field('Mật khẩu', 'password', 'Ko12345@', 'required minlength="8" autocomplete="new-password"', 'password')}
+    ${field('Tên đăng nhập', 'username', prefill.username || '', 'required pattern="[A-Za-z0-9._-]+"')}
+    ${field('Mật khẩu', 'password', prefill.password || 'Ko12345@', 'required minlength="8" autocomplete="new-password"', 'password')}
   </div>
   <div class="modal-actions">
     <button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
@@ -2091,6 +2142,9 @@ async function memberAddForm(preselectRoomId = '') {
     <button type="button" class="btn primary" id="member-sign">Ký hợp đồng mới</button>
   </div></form>`, true);
   const form = $('#member-form');
+  if (prefill.ward) { const p0 = provinces.find((x) => x.name === prefill.province);
+    $('#member-ward').innerHTML = '<option value="">Xã / Phường</option>' + (p0 ? p0.wards.map((w) => `<option value="${esc(w)}" ${w === prefill.ward ? 'selected' : ''}>${esc(w)}</option>`).join('') : ''); }
+  if (prefill.username) form.username.dataset.edited = '1';
   $('#member-province').addEventListener('change', (e) => {
     const p = provinces.find((x) => x.name === e.target.value);
     $('#member-ward').innerHTML = '<option value="">Xã / Phường</option>' + (p ? p.wards.map((w) => `<option value="${esc(w)}">${esc(w)}</option>`).join('') : '');
@@ -2275,8 +2329,10 @@ async function contractSignPreview(d) {
       <b>${esc(d.fullName)}</b>
     </div>
   </div>
-  <div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
+  <div class="modal-actions"><button type="button" class="btn ghost" id="sign-back">Trở lại</button>
+  <button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
   <button class="btn primary" type="submit" id="sign-save" disabled>Lưu</button></div></form>`, true);
+  $('#sign-back').addEventListener('click', () => memberAddForm(d.roomId, d));
   const pads = { a: setupSignPad($('#pad-a')), b: setupSignPad($('#pad-b')) };
   const updateBtn = () => {
     $('#sign-save').disabled = !($('#agree-a').checked && $('#agree-b').checked && pads.a.hasInk() && pads.b.hasInk());

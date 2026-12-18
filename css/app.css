@@ -309,3 +309,7 @@ img,canvas{max-width:100%}
 .room-card .actions{gap:6px}
 .room-card .actions .btn{flex:1 1 auto;min-width:0;white-space:nowrap;padding:8px 6px;font-size:12px}
 .room-card .actions .btn.primary{flex:1.35 1 auto}
+.meter-table .meter-input{width:74px;padding:8px 6px}
+.meter-table .money-input{width:92px;padding:8px 6px}
+.ocr-btn{padding:6px 8px;font-size:15px;line-height:1}
+.meter-table .meter-input.money-input{width:92px}
