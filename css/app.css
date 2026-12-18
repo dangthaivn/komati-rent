@@ -386,3 +386,8 @@ html,body{overflow-x:hidden !important;max-width:100vw}
 .modal{overflow-x:hidden !important;max-width:calc(100vw - 16px) !important;box-sizing:border-box !important}
 .meter-table .meter-note{width:calc(100vw - 92px) !important;max-width:calc(100vw - 92px) !important}
 }
+@media(max-width:768px){
+.meter-wrap,.meter-table,.meter-table tbody,.meter-table tr{width:calc(100vw - 56px) !important;max-width:calc(100vw - 56px) !important;box-sizing:border-box !important}
+.meter-table tr{border:1.5px solid #9fc6bc !important;border-radius:16px !important}
+.meter-table .meter-note{width:calc(100vw - 122px) !important;max-width:calc(100vw - 122px) !important}
+}
