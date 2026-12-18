@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v26';
+const APP_VERSION = 'v27';
 
 const state = {
   fb: null,
@@ -642,7 +642,7 @@ function adminSettings() {
   <article class="card"><h2>Thông tin</h2>
     <div class="house-info-grid">
       ${field('Tên nhà trọ', 'houseName', s.houseName || 'KOMATI Rent', 'required')}
-      ${field('Số điện thoại', 'phone', prefill.phone || s.phone || '', 'inputmode="tel" autocomplete="tel"')}
+      ${field('Số điện thoại', 'phone', s.phone || '', 'inputmode="tel" autocomplete="tel"')}
       ${field('Địa chỉ nhà trọ', 'address', s.address || '')}
     </div>
     <div class="template-upload">
@@ -885,12 +885,13 @@ async function readMeterPhoto(file) {
     ctx.putImageData(img, 0, 0);
     const { data } = await window.Tesseract.recognize(canvas, 'eng',
       { tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '6' });
-    const runs = String(data.text || '').match(/\d[\d\s]{2,}\d/g) || [];
-    for (const run of runs) {
-      let digits = run.replace(/\D/g, '');
-      if (digits.length >= 6) digits = digits.slice(0, -1);
+    const runs = (String(data.text || '').match(/\d[\d\s]{2,}\d/g) || [])
+      .map((r) => r.replace(/\D/g, '')).filter((d) => d.length >= 4 && d.length <= 6)
+      .sort((a, b) => Math.abs(b.length - 6) - Math.abs(a.length - 6));
+    for (let digits of runs) {
+      if (digits.length === 6) digits = digits.slice(0, -1);
       const value = parseInt(digits, 10);
-      if (digits.length >= 3 && Number.isFinite(value)) return value;
+      if (Number.isFinite(value) && value > 0) return value;
     }
   }
   return null;
@@ -1466,8 +1467,8 @@ function occupantForm(occupant = {}, presetRoomId = '') {
   <form id="occupant-form"><div class="form-grid">
     ${selectField('Phòng', 'roomId', occupiedRooms.map((r) => [r.id, r.code]), occupant.roomId || presetRoomId)}
     ${field('Họ tên', 'fullName', occupant.fullName || '', 'required')}
-    ${field('Số điện thoại', 'phone', prefill.phone || occupant.phone || '', 'inputmode="tel"')}
-    ${field('Số CCCD', 'cccd', prefill.cccd || occupant.cccdFull || occupant.cccdMasked || '', 'inputmode="numeric" maxlength="12" placeholder="Số CCCD"')}
+    ${field('Số điện thoại', 'phone', occupant.phone || '', 'inputmode="tel"')}
+    ${field('Số CCCD', 'cccd', occupant.cccdFull || occupant.cccdMasked || '', 'inputmode="numeric" maxlength="12" placeholder="Số CCCD"')}
     ${field('Ngày vào ở', 'moveInDate', occupant.moveInDate || todayIso(), 'required', 'date')}
     ${selectField('Vai trò', 'isRepresentative', [['false', 'Người ở'], ['true', 'Người đại diện']], String(Boolean(occupant.isRepresentative)))}
   </div>
@@ -1647,8 +1648,8 @@ function accountForm() {
     ${selectField('Vai trò', 'role', [['tenant', 'Người thuê'], ['manager', 'Quản lý']])}
     ${selectField('Phòng (chỉ Người thuê)', 'roomId', occupied.map((r) => [r.id, r.code]))}
     ${field('Họ tên', 'displayName', '', 'required')}
-    ${field('Tên đăng nhập', 'username', prefill.username || '', 'required pattern="[a-zA-Z0-9._-]+" placeholder="Ví dụ: 0901000001"')}
-    ${field('Số điện thoại', 'phone', prefill.phone || '', 'inputmode="tel"')}
+    ${field('Tên đăng nhập', 'username', '', 'required pattern="[a-zA-Z0-9._-]+" placeholder="Ví dụ: 0901000001"')}
+    ${field('Số điện thoại', 'phone', '', 'inputmode="tel"')}
     ${field('Mật khẩu tạm', 'password', '', 'required minlength="8" autocomplete="new-password"', 'password')}
   </div><div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
   <button class="btn primary" type="submit">Cấp tài khoản</button></div></form>`);
@@ -2061,12 +2062,12 @@ function ownerInfoForm() {
   const o = state.ownerInfo || {};
   openModal(`<h2>Nhập thông tin chủ nhà</h2>
   <form id="owner-form"><div class="form-grid">
-    ${field('Họ và Tên', 'fullName', prefill.fullName || o.fullName || '', 'required')}
+    ${field('Họ và Tên', 'fullName', o.fullName || '', 'required')}
     ${field('Địa chỉ thường trú', 'address', o.address || '')}
-    ${field('Số điện thoại', 'phone', prefill.phone || o.phone || '', 'inputmode="tel"')}
+    ${field('Số điện thoại', 'phone', o.phone || '', 'inputmode="tel"')}
     ${field('CCCD', 'cccd', o.cccd || '', 'inputmode="numeric" maxlength="12"')}
-    ${field('Ngày tháng năm sinh', 'dateOfBirth', prefill.dateOfBirth || o.dateOfBirth || '', '', 'date')}
-    ${field('Ngày cấp CCCD', 'cccdIssueDate', prefill.cccdIssueDate || o.cccdIssueDate || '', '', 'date')}
+    ${field('Ngày tháng năm sinh', 'dateOfBirth', o.dateOfBirth || '', '', 'date')}
+    ${field('Ngày cấp CCCD', 'cccdIssueDate', o.cccdIssueDate || '', '', 'date')}
   </div><div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
   <button class="btn primary" type="submit">Lưu thông tin chủ nhà</button></div></form>`);
   $('#owner-form').addEventListener('submit', async (event) => {
@@ -2080,10 +2081,10 @@ function ownerInfoForm() {
 function managerAddForm() {
   openModal(`<h2>Thêm quản lý</h2>
   <form id="manager-form"><div class="form-grid">
-    ${field('Họ và Tên', 'fullName', prefill.fullName || '', 'required')}
-    ${field('Số điện thoại', 'phone', prefill.phone || '', 'required inputmode="tel"')}
-    ${field('Tên đăng nhập', 'username', prefill.username || '', 'required pattern="[A-Za-z0-9._-]+"')}
-    ${field('Mật khẩu', 'password', prefill.password || 'Ko12345@', 'required minlength="8" autocomplete="new-password"', 'password')}
+    ${field('Họ và Tên', 'fullName', '', 'required')}
+    ${field('Số điện thoại', 'phone', '', 'required inputmode="tel"')}
+    ${field('Tên đăng nhập', 'username', '', 'required pattern="[A-Za-z0-9._-]+"')}
+    ${field('Mật khẩu', 'password', 'Ko12345@', 'required minlength="8" autocomplete="new-password"', 'password')}
   </div><div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
   <button class="btn primary" type="submit">Tạo tài khoản Quản lý</button></div></form>`);
   const form = $('#manager-form');
