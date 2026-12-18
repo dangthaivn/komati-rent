@@ -313,3 +313,21 @@ img,canvas{max-width:100%}
 .meter-table .money-input{width:92px;padding:8px 6px}
 .ocr-btn{padding:6px 8px;font-size:15px;line-height:1}
 .meter-table .meter-input.money-input{width:92px}
+.meter-search{display:none}
+@media(max-width:768px){
+  .meter-desc{display:none}
+  .meter-search{display:block;position:sticky;top:0;z-index:3;margin:10px 0;font-size:16px;background:#fff}
+  .meter-wrap{overflow:visible;max-height:62dvh;overflow-y:auto;scroll-snap-type:y proximity;border:0}
+  .meter-table thead{display:none}
+  .meter-table,.meter-table tbody{display:block;width:100%}
+  .meter-table tr{display:block;scroll-snap-align:start;border:1px solid #cfe3de;border-radius:16px;
+    padding:12px;margin-bottom:12px;background:#fff;box-shadow:0 4px 14px rgba(11,46,42,.07)}
+  .meter-table td{display:flex;align-items:center;gap:8px;border:0;padding:6px 0;font-size:16px}
+  .meter-table td::before{content:attr(data-label);flex:0 0 118px;font-size:13px;font-weight:700;color:var(--muted)}
+  .meter-table td:first-child{font-size:18px}
+  .meter-table td:first-child::before{content:'';flex:0}
+  .meter-table .meter-input{width:96px;font-size:16px}
+  .meter-table .meter-input.money-input{width:110px}
+  .meter-table .meter-note{flex:1;font-size:16px}
+  #meter-form .modal-actions{position:sticky;bottom:0;background:#fff;padding:10px 0 2px}
+}

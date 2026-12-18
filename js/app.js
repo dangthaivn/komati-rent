@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v27';
+const APP_VERSION = 'v28';
 
 const state = {
   fb: null,
@@ -897,12 +897,14 @@ async function readMeterPhoto(file) {
   return null;
 }
 function meterEntryForm() {
-  const occupied = state.rooms.filter((r) => r.status === 'occupied' && activeContractForRoom(r.id));
+  const occupied = state.rooms.filter((r) => r.status === 'occupied' && activeContractForRoom(r.id))
+    .sort((a, b) => String(a.code).localeCompare(String(b.code), 'vi', { numeric: true }));
   if (!occupied.length) return toast('Chưa có phòng đang thuê.', 'error');
   const period = state.period;
   openModal(`<h2>Chốt điện nước ${periodLabel(period)}</h2>
-  <p class="muted">Chỉ số cũ tự lấy từ hóa đơn tháng trước (hoặc chỉ số đầu hợp đồng). Phí vệ sinh/wifi/phí dịch vụ điền sẵn từ Cài đặt, sửa trực tiếp từng dòng được. Phòng đã có hóa đơn tháng này bị khóa, không tạo trùng.</p>
-  <form id="meter-form"><div class="table-wrap"><table class="meter-table"><thead><tr>
+  <p class="muted meter-desc">Chỉ số cũ tự lấy từ hóa đơn tháng trước (hoặc chỉ số đầu hợp đồng). Phí vệ sinh/wifi/phí dịch vụ điền sẵn từ Cài đặt, sửa trực tiếp từng dòng được. Phòng đã có hóa đơn tháng này bị khóa, không tạo trùng.</p>
+  <form id="meter-form"><input class="input meter-search" id="meter-search" placeholder="Tìm mã phòng...">
+  <div class="table-wrap meter-wrap"><table class="meter-table"><thead><tr>
     <th>Phòng</th><th>Điện cũ → mới</th><th>Nước cũ → mới</th><th>Phí vệ sinh</th><th>Wifi</th><th>Phí dịch vụ</th><th>Tổng tiền</th><th>Ghi chú</th></tr></thead><tbody>
   ${occupied.map((room) => {
     const contract = activeContractForRoom(room.id);
@@ -912,14 +914,14 @@ function meterEntryForm() {
     const cleaning = state.settings.garbageFee ?? contract.cleaningFee ?? 0;
     const wifi = state.settings.wifiFee ?? contract.wifiFee ?? 0;
     const service = state.settings.defaultServiceFee ?? contract.monthlyServiceFee ?? 0;
-    return `<tr><td><b>${esc(room.code)}</b>${exists ? '<div><span class="badge amber">Đã có hóa đơn</span></div>' : ''}</td>
-    <td class="nowrap">${old.electricOld} → <input class="input meter-input" name="e_${room.id}" type="number" step="1" min="0" value="${old.electricOld}" ${dis}> <button type="button" class="btn ghost ocr-btn" data-ocr="e_${room.id}" title="Chụp/tải ảnh đồng hồ điện" ${dis}>📷</button></td>
-    <td class="nowrap">${old.waterOld} → <input class="input meter-input" name="w_${room.id}" type="number" step="1" min="0" value="${old.waterOld}" ${dis}> <button type="button" class="btn ghost ocr-btn" data-ocr="w_${room.id}" title="Chụp/tải ảnh đồng hồ nước" ${dis}>📷</button></td>
-    <td>${moneyInputHtml(`c_${room.id}`, cleaning, dis)}</td>
-    <td>${moneyInputHtml(`wf_${room.id}`, wifi, dis)}</td>
-    <td>${moneyInputHtml(`o_${room.id}`, service, dis)}</td>
-    <td class="nowrap"><b data-meter-total="${room.id}">—</b></td>
-    <td><input class="input meter-note" name="n_${room.id}" placeholder="Ghi chú" ${dis}></td></tr>`;
+    return `<tr data-room-code="${esc(room.code)}"><td><b>Phòng ${esc(room.code)}</b>${exists ? '<div><span class="badge amber">Đã có hóa đơn</span></div>' : ''}</td>
+    <td class="nowrap" data-label="Điện cũ → mới">${old.electricOld} → <input class="input meter-input" name="e_${room.id}" type="number" step="1" min="0" value="${old.electricOld}" ${dis}> <button type="button" class="btn ghost ocr-btn" data-ocr="e_${room.id}" title="Chụp/tải ảnh đồng hồ điện" ${dis}>📷</button></td>
+    <td class="nowrap" data-label="Nước cũ → mới">${old.waterOld} → <input class="input meter-input" name="w_${room.id}" type="number" step="1" min="0" value="${old.waterOld}" ${dis}> <button type="button" class="btn ghost ocr-btn" data-ocr="w_${room.id}" title="Chụp/tải ảnh đồng hồ nước" ${dis}>📷</button></td>
+    <td data-label="Phí vệ sinh">${moneyInputHtml(`c_${room.id}`, cleaning, dis)}</td>
+    <td data-label="Wifi">${moneyInputHtml(`wf_${room.id}`, wifi, dis)}</td>
+    <td data-label="Phí dịch vụ">${moneyInputHtml(`o_${room.id}`, service, dis)}</td>
+    <td class="nowrap" data-label="Tổng tiền"><b data-meter-total="${room.id}">—</b></td>
+    <td data-label="Ghi chú"><input class="input meter-note" name="n_${room.id}" placeholder="Ghi chú" ${dis}></td></tr>`;
   }).join('')}</tbody></table></div>
   <div class="modal-actions"><button type="button" class="btn ghost" data-action="close-modal">Hủy</button>
   <button class="btn primary" type="submit">Tạo hóa đơn</button></div></form>`, true);
@@ -940,6 +942,12 @@ function meterEntryForm() {
       } catch (e) { el.textContent = '—'; }
     });
   };
+  $('#meter-search').addEventListener('input', (e) => {
+    const kw = e.target.value.trim().toLowerCase();
+    $('#meter-form').querySelectorAll('tr[data-room-code]').forEach((tr) => {
+      tr.style.display = !kw || tr.dataset.roomCode.toLowerCase().includes(kw) ? '' : 'none';
+    });
+  });
   $('#meter-form').addEventListener('input', recalcMeter);
   $('#meter-form').querySelectorAll('[data-ocr]').forEach((btn) => btn.addEventListener('click', () => {
     const picker = document.createElement('input');
