@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v37';
+const APP_VERSION = 'v38';
 
 const state = {
   fb: null,
@@ -893,6 +893,7 @@ async function readMeterPhoto(file) {
     strips.push([0.08, y0 / probe.height, 0.92, y1 / probe.height]);
   }
   strips.push([0.15, 0.10, 0.85, 0.32], [0.05, 0.06, 0.95, 0.40]);
+  const candidates = [];
   const ocrCanvas = async (canvas, psm) => {
     const { data } = await window.Tesseract.recognize(canvas, 'eng',
       { tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: psm });
@@ -914,8 +915,8 @@ async function readMeterPhoto(file) {
     }
     ctx.putImageData(img, 0, 0);
     const whole = await ocrCanvas(canvas, '7');
-    if (whole.length === 6) return parseInt(whole.slice(0, -1), 10);
-    if (whole.length === 5) return parseInt(whole, 10);
+    if (whole.length === 6) candidates.push(whole.slice(0, -1));
+    else if (whole.length === 5) candidates.push(whole);
     // Per-cell OCR: digits sit in right ~55% of strip, 6 cells
     let digits = '';
     const cellW = canvas.width * 0.55 / 6;
@@ -927,10 +928,13 @@ async function readMeterPhoto(file) {
       const d = await ocrCanvas(cell, '10');
       digits += d ? d[0] : '';
     }
-    if (digits.length === 6) return parseInt(digits.slice(0, -1), 10);
-    if (digits.length === 5) return parseInt(digits, 10);
+    if (digits.length === 6) candidates.push(digits.slice(0, -1));
+    else if (digits.length === 5) candidates.push(digits);
   }
-  return null;
+  const counts = {};
+  candidates.forEach((d) => { counts[d] = (counts[d] || 0) + 1; });
+  const ranked = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  return ranked.length && ranked[0][1] >= 2 ? parseInt(ranked[0][0], 10) : null;
 }
 function meterEntryForm() {
   const occupied = state.rooms.filter((r) => r.status === 'occupied' && activeContractForRoom(r.id))
@@ -2079,7 +2083,7 @@ function adminMembers() {
     <td>${dateText(c.startDate)} → ${dateText(c.endDate)}</td>
     <td><button class="btn soft" data-action="contract-view" data-id="${c.id}">Xem hợp đồng</button></td></tr>`).join('')}
     </tbody></table></div>` : '<div class="empty">Chưa có hợp đồng đã thanh lý.</div>')
-  : rows.length ? `<div class="table-wrap"><table><thead><tr><th>Họ tên</th><th>Phòng</th><th>Liên hệ</th><th>Tài khoản</th><th>Hợp đồng</th><th></th></tr></thead><tbody>
+  : rows.length ? `<div class="table-wrap member-wrap"><table class="member-table"><thead><tr><th>Họ tên</th><th>Phòng</th><th>LH</th><th>TK</th><th>HĐ</th><th></th></tr></thead><tbody>
     ${rows.map((o) => { const acc = accountOf(o); const contract = state.contracts.find((c) => c.id === o.contractId) || activeContractForRoom(o.roomId);
       return `<tr><td><b>${esc(o.fullName)}</b>${o.isRepresentative ? ' <span class="badge">Đại diện</span>' : ''}
       <div class="muted small">Vào ở ${dateText(o.moveInDate)}${o.status !== 'active' ? ' · Đã chuyển đi' : ''}</div></td>

@@ -391,3 +391,13 @@ html,body{overflow-x:hidden !important;max-width:100vw}
 .meter-table tr{border:1.5px solid #9fc6bc !important;border-radius:16px !important}
 .meter-table .meter-note{width:calc(100vw - 122px) !important;max-width:calc(100vw - 122px) !important}
 }
+@media(max-width:768px){
+.meter-wrap{height:calc(100dvh - 335px) !important;max-height:calc(100dvh - 335px) !important}
+.member-wrap{overflow:visible;border:0}
+.member-table{width:100%;table-layout:fixed}
+.member-table thead th{position:sticky;top:0;z-index:2;background:#eef6f3;white-space:nowrap;font-size:12.5px;padding:8px 4px}
+.member-table tbody tr{display:block;border:1px solid #cfe3de;border-radius:16px;padding:10px 12px;margin-bottom:12px;background:#fff;box-shadow:0 4px 14px rgba(11,46,42,.07)}
+.member-table td{display:block;border:0;padding:3px 0;min-width:0;overflow-wrap:anywhere}
+.member-table td .actions{display:flex;flex-wrap:wrap;gap:6px}
+.member-table td .actions .btn{flex:1;padding:8px 4px;font-size:12.5px;white-space:nowrap}
+}
