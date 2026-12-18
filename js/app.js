@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v38';
+const APP_VERSION = 'v39';
 
 const state = {
   fb: null,
@@ -861,7 +861,7 @@ function adminInvoices() {
     ${invoiceDebt(i) > 0 ? `<button class="btn primary" data-action="payment-add" data-id="${i.id}">Thu tiền</button>` : ''}</td></tr>`).join('')}
     </tbody></table></div>` : `<div class="empty">Chưa có hóa đơn ${periodLabel(period)}. Bấm “Chốt điện nước & tạo hóa đơn”.</div>`}`;
 }
-async function readMeterPhoto(file) {
+async function readMeterPhoto(file, oldValue = null) {
   if (!window.Tesseract) await new Promise((resolve, reject) => {
     const s = document.createElement('script');
     s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
@@ -876,65 +876,62 @@ async function readMeterPhoto(file) {
   const pd = pctx.getImageData(0, 0, probe.width, probe.height).data;
   const gray = (x, y) => { const i = (y * probe.width + x) * 4;
     return 0.3 * pd[i] + 0.59 * pd[i + 1] + 0.11 * pd[i + 2]; };
-  // Find the dark digit strip: rows in upper 60% with many dark pixels
+  const rowDark = (y) => { let d = 0;
+    for (let x = 0; x < probe.width; x += 2) if (gray(x, y) < 70) d += 1; return d; };
   let best = null;
   for (let y = 0; y < probe.height * 0.6; y += 2) {
-    let dark = 0;
-    for (let x = 0; x < probe.width; x += 2) if (gray(x, y) < 70) dark += 1;
-    if (!best || dark > best.dark) best = { y, dark };
+    const dark = rowDark(y);
+    if (dark < probe.width * 0.45 && (!best || dark > best.dark)) best = { y, dark };
   }
   const strips = [];
   if (best && best.dark > probe.width * 0.12) {
     let y0 = best.y, y1 = best.y;
-    const rowDark = (y) => { let d = 0;
-      for (let x = 0; x < probe.width; x += 2) if (gray(x, y) < 70) d += 1; return d; };
     while (y0 > 0 && rowDark(y0 - 2) > probe.width * 0.10) y0 -= 2;
     while (y1 < probe.height - 2 && rowDark(y1 + 2) > probe.width * 0.10) y1 += 2;
+    const midY = Math.round((y0 + y1) / 2);
+    let x0 = probe.width, x1 = 0;
+    for (let x = 0; x < probe.width; x += 2) {
+      if (gray(x, midY) < 70) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); }
+    }
+    strips.push([Math.max(0, x0 / probe.width - 0.02), y0 / probe.height,
+      Math.min(1, x1 / probe.width + 0.02), y1 / probe.height]);
     strips.push([0.08, y0 / probe.height, 0.92, y1 / probe.height]);
   }
-  strips.push([0.15, 0.10, 0.85, 0.32], [0.05, 0.06, 0.95, 0.40]);
+  strips.push([0.15, 0.10, 0.85, 0.32]);
   const candidates = [];
-  const ocrCanvas = async (canvas, psm) => {
-    const { data } = await window.Tesseract.recognize(canvas, 'eng',
-      { tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: psm });
-    return String(data.text || '').replace(/\D/g, '');
-  };
   for (const [x0, y0, x1, y1] of strips) {
     const w = Math.round(W * (x1 - x0)), h = Math.round(H * (y1 - y0));
-    if (w < 60 || h < 12) continue;
-    const scale = Math.min(3, 1600 / w);
+    if (w < 60 || h < 10) continue;
+    const scale = 4;
+    const pad = Math.round(h * scale * 0.35);
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
+    canvas.width = Math.round(w * scale) + pad * 2;
+    canvas.height = Math.round(h * scale) + pad * 2;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(bmp, W * x0, H * y0, w, h, 0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bmp, W * x0, H * y0, w, h, pad, pad, Math.round(w * scale), Math.round(h * scale));
     const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
     for (let i = 0; i < img.data.length; i += 4) {
       const g = 0.3 * img.data[i] + 0.59 * img.data[i + 1] + 0.11 * img.data[i + 2];
-      const v = g > 110 ? 0 : 255; // white digits on black -> black on white
+      const v = g > 110 ? 0 : 255;
       img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
     }
     ctx.putImageData(img, 0, 0);
-    const whole = await ocrCanvas(canvas, '7');
-    if (whole.length === 6) candidates.push(whole.slice(0, -1));
-    else if (whole.length === 5) candidates.push(whole);
-    // Per-cell OCR: digits sit in right ~55% of strip, 6 cells
-    let digits = '';
-    const cellW = canvas.width * 0.55 / 6;
-    for (let c = 0; c < 6; c += 1) {
-      const cell = document.createElement('canvas');
-      cell.width = Math.round(cellW); cell.height = canvas.height;
-      cell.getContext('2d').drawImage(canvas, canvas.width * 0.40 + c * cellW, 0,
-        cellW, canvas.height, 0, 0, cell.width, cell.height);
-      const d = await ocrCanvas(cell, '10');
-      digits += d ? d[0] : '';
+    for (const psm of ['7', '6']) {
+      const { data } = await window.Tesseract.recognize(canvas, 'eng',
+        { tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: psm });
+      const digits = String(data.text || '').replace(/\D/g, '');
+      if (digits.length === 6) candidates.push(digits.slice(0, -1));
+      else if (digits.length === 5) candidates.push(digits);
     }
-    if (digits.length === 6) candidates.push(digits.slice(0, -1));
-    else if (digits.length === 5) candidates.push(digits);
   }
   const counts = {};
   candidates.forEach((d) => { counts[d] = (counts[d] || 0) + 1; });
   const ranked = Object.entries(counts).sort((a, b) => b[1] - a[1]);
-  return ranked.length && ranked[0][1] >= 2 ? parseInt(ranked[0][0], 10) : null;
+  if (!ranked.length || ranked[0][1] < 2) return null;
+  const value = parseInt(ranked[0][0], 10);
+  if (oldValue != null && (value < oldValue || value - oldValue > 3000)) return null;
+  return value;
 }
 function meterEntryForm() {
   const occupied = state.rooms.filter((r) => r.status === 'occupied' && activeContractForRoom(r.id))
@@ -996,7 +993,8 @@ function meterEntryForm() {
       const file = picker.files?.[0]; if (!file) return;
       btn.disabled = true; btn.textContent = '⏳';
       try {
-        const value = await readMeterPhoto(file);
+        const input0 = $('#meter-form').elements[btn.dataset.ocr];
+        const value = await readMeterPhoto(file, Number(input0.value) || null);
         if (value == null) toast('Chưa đọc được chỉ số, Sếp kiểm tra ảnh hoặc nhập tay giúp Sen.', 'error');
         else { const input = $('#meter-form').elements[btn.dataset.ocr]; input.value = value; recalcMeter();
           toast(`Đã đọc chỉ số ${value}. Sếp kiểm tra lại trước khi tạo hóa đơn.`); }
