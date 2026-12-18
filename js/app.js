@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v24';
+const APP_VERSION = 'v25';
 
 const state = {
   fb: null,
@@ -531,7 +531,8 @@ function adminRooms() {
   const keyword = state.search.trim().toLowerCase();
   const rooms = state.rooms.filter((room) =>
     (state.roomFilter === 'all' || room.status === state.roomFilter) &&
-    (!keyword || `${room.code} ${room.floor}`.toLowerCase().includes(keyword)));
+    (!keyword || `${room.code} ${room.floor}`.toLowerCase().includes(keyword)))
+    .sort((a, b) => String(a.code).localeCompare(String(b.code), 'vi', { numeric: true }));
   return `
   <div class="toolbar room-toolbar">
     <input class="input" id="room-search" placeholder="Tìm mã phòng…" value="${esc(state.search)}">
