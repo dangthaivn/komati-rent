@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v40';
+const APP_VERSION = 'v41';
 
 const state = {
   fb: null,
@@ -2081,7 +2081,7 @@ function adminMembers() {
     <td>${dateText(c.startDate)} → ${dateText(c.endDate)}</td>
     <td><button class="btn soft" data-action="contract-view" data-id="${c.id}">Xem hợp đồng</button></td></tr>`).join('')}
     </tbody></table></div>` : '<div class="empty">Chưa có hợp đồng đã thanh lý.</div>')
-  : rows.length ? `<div class="table-wrap member-wrap"><table class="member-table"><thead><tr><th>Họ tên</th><th>Phòng</th><th>LH</th><th>TK</th><th>HĐ</th><th></th></tr></thead><tbody>
+  : rows.length ? `<div class="table-wrap member-wrap"><table class="member-table"><thead><tr><th>Họ tên</th><th>Phòng</th><th>Liên hệ</th><th>Tài khoản</th><th>Hợp đồng</th><th></th></tr></thead><tbody>
     ${rows.map((o) => { const acc = accountOf(o); const contract = state.contracts.find((c) => c.id === o.contractId) || activeContractForRoom(o.roomId);
       return `<tr><td><b>${esc(o.fullName)}</b>${o.isRepresentative ? ' <span class="badge">Đại diện</span>' : ''}
       <div class="muted small">Vào ở ${dateText(o.moveInDate)}${o.status !== 'active' ? ' · Đã chuyển đi' : ''}</div></td>
