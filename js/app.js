@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v43';
+const APP_VERSION = 'v44';
 
 const state = {
   fb: null,
@@ -2086,8 +2086,8 @@ function adminMembers() {
       return `<tr><td><div class="member-cell member-name"><b>${esc(o.fullName)}</b>${o.isRepresentative ? '<span class="badge">Đại diện</span>' : ''}</div>
       <div class="muted small member-movein">Vào ở ${dateText(o.moveInDate)}${o.status !== 'active' ? ' · Đã chuyển đi' : ''}</div></td>
       <td><div class="member-cell"><span class="member-strong">${esc(roomById(o.roomId)?.code || o.roomId)}</span></div></td>
-      <td><div class="member-cell"><span class="member-strong member-phone">${esc(o.phone || '')}</span><div class="muted small">CCCD ${esc(o.cccdMasked || '—')}</div></div></td>
-      <td><div class="member-cell">${acc ? `<span class="member-tk-desktop">${esc(acc.username || '')}<div class="muted small">${acc.status === 'locked' ? 'Đã khóa' : 'Hoạt động'}${acc.mustChangePassword ? ' · chưa đổi mật khẩu đầu' : ''}</div></span><span class="member-tk-mobile"><span class="member-strong">${esc(acc.username || '')}</span> <span class="muted">- ${acc.status === 'locked' ? 'Đã khóa' : 'Hoạt động'}</span>${acc.mustChangePassword ? '<div class="muted small">Chưa đổi mk</div>' : ''}</span>` : '<span class="muted">Chưa cấp</span>'}</div></td>
+      <td><div class="member-cell"><span class="member-strong member-phone">${esc(o.phone || '')}</span> <button type="button" class="icon-btn" data-copy-phone="${esc(o.phone || '')}" title="Copy số điện thoại">⧉</button><div class="muted small">CCCD <span data-cccd-masked="${esc(o.cccdMasked || '—')}" data-cccd-full="${esc(o.cccdFull || o.cccdMasked || '—')}">${esc(o.cccdMasked || '—')}</span> <button type="button" class="icon-btn" data-toggle-cccd title="Xem số CCCD">👁</button></div></div></td>
+      <td><div class="member-cell">${acc ? `<span class="member-tk-desktop">${esc(acc.username || '')}<div class="muted small">${acc.status === 'locked' ? 'Đã khóa' : 'Hoạt động'}${acc.mustChangePassword ? ' · chưa đổi mật khẩu đầu' : ''}</div></span><span class="member-tk-mobile"><span class="member-strong">${esc(acc.username || '')}</span> <span class="muted">- ${acc.status === 'locked' ? 'Đã khóa' : 'Hoạt động'}</span>${acc.mustChangePassword ? '<div class="muted small">Chưa đổi mật khẩu</div>' : ''}</span>` : '<span class="muted">Chưa cấp</span>'}</div></td>
       <td><div class="member-cell"><span class="member-strong">${contract ? `Đến ${dateText(contract.endDate)}` : '—'}</span></div></td>
       <td class="member-actions">
       ${contract ? `<button class="btn soft" data-action="contract-view" data-id="${contract.id}">Hợp đồng</button>` : ''}
