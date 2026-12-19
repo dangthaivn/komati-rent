@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v45';
+const APP_VERSION = 'v46';
 
 const state = {
   fb: null,
@@ -217,9 +217,9 @@ function openModal(html, wide = false) {
   // Không đóng khi bấm ra vùng tối: chỉ đóng bằng nút Hủy/Đóng hoặc dấu X.
   modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal${wide ? ' modal-wide' : ''}" role="dialog" aria-modal="true">
     <button type="button" class="modal-x" data-action="close-modal" aria-label="Đóng">×</button>${html}</section></div>`;
-  modalRoot.querySelector('input,select,textarea')?.focus();
+  document.body.style.overflow = 'hidden';
 }
-function closeModal() { modalRoot.innerHTML = ''; }
+function closeModal() { modalRoot.innerHTML = ''; document.body.style.overflow = ''; }
 const MONEY_FIELDS = new Set(['defaultElectricPrice','defaultWaterPrice','defaultServiceFee','garbageFee','wifiFee',
   'amount','otherFee','repairCost','baseRent','deposit','rent','electricPrice','waterPrice','monthlyServiceFee',
   'cleaningFee','deductions','otherCharges','tax','electric','water','vsmt','depreciation','serviceFee']);
@@ -1987,8 +1987,8 @@ function adminDashboardV15() {
     <article class="card"><div class="section-head"><h2>Doanh thu 12 tháng</h2>
       <select class="input year-select" id="dash-year">
       <option value="${new Date().getFullYear()}" ${year === new Date().getFullYear() ? 'selected' : ''}>Năm ${new Date().getFullYear()}</option>
-      <option value="${new Date().getFullYear() - 1}" ${year === new Date().getFullYear() - 1 ? 'selected' : ''}>Năm trước</option>
-      <optgroup label="Tùy chọn năm">${years.filter((y) => y < new Date().getFullYear() - 1).map((y) => `<option value="${y}" ${y === year ? 'selected' : ''}>Năm ${y}</option>`).join('') || `<option value="${new Date().getFullYear() - 2}">Năm ${new Date().getFullYear() - 2}</option>`}</optgroup>
+      <option value="${new Date().getFullYear() - 1}" ${year === new Date().getFullYear() - 1 ? 'selected' : ''}>Năm ${new Date().getFullYear() - 1}</option>
+      <option value="${new Date().getFullYear() - 2}" ${year === new Date().getFullYear() - 2 ? 'selected' : ''}>Năm ${new Date().getFullYear() - 2}</option>
       </select></div>
       <div class="chart chart-12">${months.map((x) => `<div class="chart-col"><div class="chart-bars">
         <div class="bar billed" style="height:${Math.round(x.billed / maxRev * 120)}px" title="Hóa đơn ${money(x.billed)}"></div>

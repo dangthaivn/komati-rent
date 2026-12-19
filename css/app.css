@@ -481,3 +481,15 @@ html,body{overflow-x:hidden !important;max-width:100vw}
 .field label{margin-bottom:4px !important}
 .card h2{margin-bottom:6px}
 }
+.modal-backdrop{overscroll-behavior:contain}
+.modal{overscroll-behavior:contain}
+@media(max-width:768px){
+.contract-footer{display:block !important}
+.contract-date-row{display:block !important;text-align:center;margin-bottom:14px}
+.contract-date-text{white-space:nowrap;font-style:italic}
+.contract-sign-grid{display:grid !important;grid-template-columns:1fr 1fr !important;gap:12px}
+.contract-sign-col{text-align:center;min-width:0}
+.contract-sign-col img{height:64px !important;max-width:100%}
+input[type="date"]{width:100% !important;max-width:100% !important;min-width:0 !important;box-sizing:border-box !important;font-size:15px !important;padding:10px 8px !important}
+.field{min-width:0}
+}
