@@ -471,3 +471,13 @@ html,body{overflow-x:hidden !important;max-width:100vw}
 .card label.field{margin-bottom:2px}
 .settings-grid{gap:10px !important}
 }
+@media(max-width:768px){
+.member-table td{align-items:baseline !important;line-height:1.45}
+.member-table td::before{line-height:1.45}
+.member-cell{line-height:1.45}
+.icon-btn{color:#0b6b5d;display:inline-flex;vertical-align:-3px}
+.house-info-grid{gap:2px !important}
+.field{margin:4px 0 !important}
+.field label{margin-bottom:4px !important}
+.card h2{margin-bottom:6px}
+}

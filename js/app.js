@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v44';
+const APP_VERSION = 'v45';
 
 const state = {
   fb: null,
@@ -225,7 +225,16 @@ const MONEY_FIELDS = new Set(['defaultElectricPrice','defaultWaterPrice','defaul
   'cleaningFee','deductions','otherCharges','tax','electric','water','vsmt','depreciation','serviceFee']);
 const EYE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
 const eyeBtn = () => `<button type="button" class="eye-btn" data-eye aria-label="Hiện mật khẩu">${EYE_SVG}</button>`;
-document.addEventListener('click', (event) => {
+document.addEventListener('click', async (event) => {
+  const cp = event.target.closest('[data-copy-phone]');
+  if (cp) { try { await navigator.clipboard.writeText(cp.dataset.copyPhone); toast('Đã copy số điện thoại ' + cp.dataset.copyPhone); }
+    catch { const ta = document.createElement('textarea'); ta.value = cp.dataset.copyPhone;
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+      toast('Đã copy số điện thoại ' + cp.dataset.copyPhone); } return; }
+  const eyeC = event.target.closest('[data-toggle-cccd]');
+  if (eyeC) { const s = eyeC.parentElement.querySelector('[data-cccd-full]');
+    if (s) s.textContent = s.textContent === s.dataset.cccdFull ? s.dataset.cccdMasked : s.dataset.cccdFull;
+    return; }
   const btn = event.target.closest('[data-eye]');
   if (!btn) return;
   const input = btn.parentElement.querySelector('input');
@@ -2086,7 +2095,7 @@ function adminMembers() {
       return `<tr><td><div class="member-cell member-name"><b>${esc(o.fullName)}</b>${o.isRepresentative ? '<span class="badge">Đại diện</span>' : ''}</div>
       <div class="muted small member-movein">Vào ở ${dateText(o.moveInDate)}${o.status !== 'active' ? ' · Đã chuyển đi' : ''}</div></td>
       <td><div class="member-cell"><span class="member-strong">${esc(roomById(o.roomId)?.code || o.roomId)}</span></div></td>
-      <td><div class="member-cell"><span class="member-strong member-phone">${esc(o.phone || '')}</span> <button type="button" class="icon-btn" data-copy-phone="${esc(o.phone || '')}" title="Copy số điện thoại">⧉</button><div class="muted small">CCCD <span data-cccd-masked="${esc(o.cccdMasked || '—')}" data-cccd-full="${esc(o.cccdFull || o.cccdMasked || '—')}">${esc(o.cccdMasked || '—')}</span> <button type="button" class="icon-btn" data-toggle-cccd title="Xem số CCCD">👁</button></div></div></td>
+      <td><div class="member-cell"><span class="member-strong member-phone">${esc(o.phone || '')}</span> <button type="button" class="icon-btn" data-copy-phone="${esc(o.phone || '')}" title="Copy số điện thoại"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button><div class="muted small">CCCD <span data-cccd-masked="${esc(o.cccdMasked || '—')}" data-cccd-full="${esc(o.cccdFull || o.cccdMasked || '—')}">${esc(o.cccdMasked || '—')}</span> <button type="button" class="icon-btn" data-toggle-cccd title="Xem số CCCD"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div></td>
       <td><div class="member-cell">${acc ? `<span class="member-tk-desktop">${esc(acc.username || '')}<div class="muted small">${acc.status === 'locked' ? 'Đã khóa' : 'Hoạt động'}${acc.mustChangePassword ? ' · chưa đổi mật khẩu đầu' : ''}</div></span><span class="member-tk-mobile"><span class="member-strong">${esc(acc.username || '')}</span> <span class="muted">- ${acc.status === 'locked' ? 'Đã khóa' : 'Hoạt động'}</span>${acc.mustChangePassword ? '<div class="muted small">Chưa đổi mật khẩu</div>' : ''}</span>` : '<span class="muted">Chưa cấp</span>'}</div></td>
       <td><div class="member-cell"><span class="member-strong">${contract ? `Đến ${dateText(contract.endDate)}` : '—'}</span></div></td>
       <td class="member-actions">
