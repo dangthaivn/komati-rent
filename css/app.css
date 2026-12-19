@@ -434,3 +434,18 @@ html,body{overflow-x:hidden !important;max-width:100vw}
 .member-table td.member-actions{display:grid !important;grid-template-columns:1fr 1fr !important;gap:10px}
 .member-table td.member-actions .btn{width:100%;padding:10px 4px;font-size:13px}
 }
+/* v42 member card: one content cell per row so ::before label + cell are the only grid items */
+.member-tk-mobile{display:none}
+@media(max-width:768px){
+.member-table td{grid-template-columns:56px minmax(0,1fr) !important;gap:8px 12px;align-items:start}
+.member-table td .member-cell{min-width:0}
+.member-table td .member-name{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.member-table td .member-name .badge{flex:0 0 auto}
+.member-table .member-movein{display:none}
+.member-table .member-strong{font-weight:700}
+.member-table .member-phone{white-space:nowrap}
+.member-tk-desktop{display:none}
+.member-tk-mobile{display:block}
+.member-table td.member-actions{grid-template-columns:1fr 1fr !important;gap:10px}
+.member-table td.member-actions .btn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}

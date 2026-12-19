@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v41';
+const APP_VERSION = 'v42';
 
 const state = {
   fb: null,
@@ -2083,12 +2083,12 @@ function adminMembers() {
     </tbody></table></div>` : '<div class="empty">Chưa có hợp đồng đã thanh lý.</div>')
   : rows.length ? `<div class="table-wrap member-wrap"><table class="member-table"><thead><tr><th>Họ tên</th><th>Phòng</th><th>Liên hệ</th><th>Tài khoản</th><th>Hợp đồng</th><th></th></tr></thead><tbody>
     ${rows.map((o) => { const acc = accountOf(o); const contract = state.contracts.find((c) => c.id === o.contractId) || activeContractForRoom(o.roomId);
-      return `<tr><td><b>${esc(o.fullName)}</b>${o.isRepresentative ? ' <span class="badge">Đại diện</span>' : ''}
-      <div class="muted small">Vào ở ${dateText(o.moveInDate)}${o.status !== 'active' ? ' · Đã chuyển đi' : ''}</div></td>
-      <td>${esc(roomById(o.roomId)?.code || o.roomId)}</td>
-      <td>${esc(o.phone || '')}<div class="muted small">CCCD ${esc(o.cccdMasked || '—')}</div></td>
-      <td>${acc ? `${esc(acc.username || '')}<div class="muted small">${acc.status === 'locked' ? 'Đã khóa' : 'Hoạt động'}${acc.mustChangePassword ? ' · chưa đổi mật khẩu đầu' : ''}</div>` : '<span class="muted">Chưa cấp</span>'}</td>
-      <td>${contract ? `Đến ${dateText(contract.endDate)}` : '—'}</td>
+      return `<tr><td><div class="member-cell member-name"><b>${esc(o.fullName)}</b>${o.isRepresentative ? '<span class="badge">Đại diện</span>' : ''}</div>
+      <div class="muted small member-movein">Vào ở ${dateText(o.moveInDate)}${o.status !== 'active' ? ' · Đã chuyển đi' : ''}</div></td>
+      <td><div class="member-cell"><span class="member-strong">${esc(roomById(o.roomId)?.code || o.roomId)}</span></div></td>
+      <td><div class="member-cell"><span class="member-strong member-phone">${esc(o.phone || '')}</span><div class="muted small">CCCD ${esc(o.cccdMasked || '—')}</div></div></td>
+      <td><div class="member-cell">${acc ? `<span class="member-tk-desktop">${esc(acc.username || '')}<div class="muted small">${acc.status === 'locked' ? 'Đã khóa' : 'Hoạt động'}${acc.mustChangePassword ? ' · chưa đổi mật khẩu đầu' : ''}</div></span><span class="member-tk-mobile"><span class="member-strong">${esc(acc.username || '')}</span> <span class="muted">- ${acc.status === 'locked' ? 'Đã khóa' : 'Hoạt động'}</span>${acc.mustChangePassword ? '<div class="muted small">Chưa đổi mk</div>' : ''}</span>` : '<span class="muted">Chưa cấp</span>'}</div></td>
+      <td><div class="member-cell"><span class="member-strong">${contract ? `Đến ${dateText(contract.endDate)}` : '—'}</span></div></td>
       <td class="member-actions">
       ${contract ? `<button class="btn soft" data-action="contract-view" data-id="${contract.id}">Hợp đồng</button>` : ''}
       <button class="btn ghost" data-action="occupant-edit" data-id="${o.id}">Sửa</button>
