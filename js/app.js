@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v46';
+const APP_VERSION = 'v47';
 
 const state = {
   fb: null,
@@ -217,9 +217,13 @@ function openModal(html, wide = false) {
   // Không đóng khi bấm ra vùng tối: chỉ đóng bằng nút Hủy/Đóng hoặc dấu X.
   modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal${wide ? ' modal-wide' : ''}" role="dialog" aria-modal="true">
     <button type="button" class="modal-x" data-action="close-modal" aria-label="Đóng">×</button>${html}</section></div>`;
-  document.body.style.overflow = 'hidden';
+  const y = window.scrollY; document.body.dataset.scrollY = y;
+  Object.assign(document.body.style, { position: 'fixed', top: `-${y}px`, left: '0', right: '0', width: '100%', overflow: 'hidden' });
 }
-function closeModal() { modalRoot.innerHTML = ''; document.body.style.overflow = ''; }
+function closeModal() { modalRoot.innerHTML = '';
+  const y = Number(document.body.dataset.scrollY || 0);
+  Object.assign(document.body.style, { position: '', top: '', left: '', right: '', width: '', overflow: '' });
+  window.scrollTo(0, y); }
 const MONEY_FIELDS = new Set(['defaultElectricPrice','defaultWaterPrice','defaultServiceFee','garbageFee','wifiFee',
   'amount','otherFee','repairCost','baseRent','deposit','rent','electricPrice','waterPrice','monthlyServiceFee',
   'cleaningFee','deductions','otherCharges','tax','electric','water','vsmt','depreciation','serviceFee']);

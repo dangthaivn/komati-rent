@@ -493,3 +493,7 @@ html,body{overflow-x:hidden !important;max-width:100vw}
 input[type="date"]{width:100% !important;max-width:100% !important;min-width:0 !important;box-sizing:border-box !important;font-size:15px !important;padding:10px 8px !important}
 .field{min-width:0}
 }
+@media(max-width:768px){
+.modal input[type="date"],input[type="date"]{width:calc(100vw - 92px) !important;max-width:calc(100vw - 92px) !important}
+.modal{overflow-x:hidden !important}
+}
