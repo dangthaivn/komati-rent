@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v51';
+const APP_VERSION = 'v52';
 
 const state = {
   fb: null,
@@ -179,7 +179,7 @@ async function loadData() {
     state.maintenanceTickets = rows(tickets); state.users = [p];
     state.settings = settings.exists() ? { id: 'general', ...settings.data() } : {};
   }
-  state.rooms.sort((a, b) => String(a.code).localeCompare(String(b.code), 'vi'));
+  state.rooms.sort((a, b) => String(a.code).localeCompare(String(b.code), 'vi', { numeric: true }));
   state.contracts.sort((a, b) => String(b.startDate).localeCompare(String(a.startDate)));
 }
 
@@ -852,7 +852,7 @@ function invoiceDetailHtml(i, isAdmin) {
 function adminInvoices() {
   const period = state.period;
   const list = state.invoices.filter((i) => i.period === period)
-    .sort((a, b) => String(roomById(a.roomId)?.code).localeCompare(String(roomById(b.roomId)?.code), 'vi'));
+    .sort((a, b) => String(roomById(a.roomId)?.code).localeCompare(String(roomById(b.roomId)?.code), 'vi', { numeric: true }));
   const total = list.reduce((s, i) => s + Number(i.total || 0), 0);
   const collected = list.reduce((s, i) => s + Number(i.paidAmount || 0), 0);
   return `<div class="toolbar invoice-toolbar">
