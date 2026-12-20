@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v49';
+const APP_VERSION = 'v50';
 
 const state = {
   fb: null,
@@ -439,7 +439,7 @@ function shell(nav, title, subtitle, content) {
   appEl.innerHTML = `
   <div class="shell">
     <aside class="sidebar">
-      <div class="logo" data-nav="dashboard" role="button" title="Về Tổng quan" style="cursor:pointer"><img class="logo-img" src="icons/icon-192.png" alt=""><div><strong>KOMATI Rent</strong><span>${state.profile.role === 'admin' ? 'Chủ trọ' : state.profile.role === 'manager' ? 'Quản lý' : 'Người thuê'}</span></div></div>
+      <div class="logo" data-action="nav" data-view="dashboard" role="button" title="Về Tổng quan" style="cursor:pointer"><img class="logo-img" src="icons/icon-192.png" alt=""><div><strong>KOMATI Rent</strong><span>${state.profile.role === 'admin' ? 'Chủ trọ' : state.profile.role === 'manager' ? 'Quản lý' : 'Người thuê'}</span></div></div>
       <nav class="nav">${navHtml}</nav>
       <div class="sidebar-foot">
         <div class="user-chip"><b>${esc(state.profile.displayName || state.profile.username || '')}</b><br>${esc(state.profile.username || state.profile.phone || '')}</div>
