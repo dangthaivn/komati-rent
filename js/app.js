@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v54';
+const APP_VERSION = 'v55';
 
 const state = {
   fb: null,
@@ -2240,10 +2240,15 @@ async function memberAddForm(preselectRoomId = '', prefill = {}) {
     d.address = [d.street, d.ward, d.province].filter(Boolean).join(', ');
     return d;
   };
-  $('#member-save-only').addEventListener('click', async () => {
+  $('#member-save-only').addEventListener('click', async (e) => {
+    const btn = e.currentTarget; if (btn.disabled) return;
     const d = collect(); if (!d) return;
+    btn.disabled = true; const old = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner"></span> Đang thêm người mới…';
+    form.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     try { await saveMember(d, null); closeModal(); render(); toast('Đã thêm thành viên và cấp tài khoản.'); }
-    catch (e) { toast(e.message || 'Chưa lưu được.', 'error'); }
+    catch (err) { toast(err.message || 'Chưa lưu được.', 'error');
+      form.querySelectorAll('button').forEach((b) => { b.disabled = false; }); btn.innerHTML = old; }
   });
   $('#member-sign').addEventListener('click', () => {
     const d = collect(); if (!d) return;

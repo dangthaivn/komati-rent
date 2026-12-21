@@ -504,3 +504,6 @@ input[type="date"]{width:100% !important;max-width:100% !important;min-width:0 !
 .icon-btn{padding:1px 2px}
 .icon-btn svg{width:14px !important;height:14px !important}
 }
+.spinner{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes spin{to{transform:rotate(360deg)}}
+button:disabled{opacity:.75;cursor:wait}
