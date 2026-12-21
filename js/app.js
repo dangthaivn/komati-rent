@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v52';
+const APP_VERSION = 'v53';
 
 const state = {
   fb: null,
@@ -2177,8 +2177,7 @@ async function memberAddForm(preselectRoomId = '', prefill = {}) {
   <form id="member-form"><div class="form-grid">
     <div class="field"><label>Phòng</label><select class="input" name="roomId">
       <option value="">— Chọn phòng —</option>
-      ${vacant.map((r) => `<option value="${r.id}" ${r.id === preselectRoomId ? 'selected' : ''}>${esc(r.code)} (trống)</option>`).join('')}
-      ${occupied.map((r) => `<option value="${r.id}">${esc(r.code)} (ở ghép)</option>`).join('')}
+      ${[...vacant, ...occupied].sort((a, b) => String(a.code).localeCompare(String(b.code), 'vi', { numeric: true })).map((r) => `<option value="${r.id}" ${r.id === preselectRoomId ? 'selected' : ''}>${esc(r.code)} (${r.status === 'vacant' ? 'trống' : 'ở ghép'})</option>`).join('')}
     </select></div>
     ${field('Họ và Tên', 'fullName', prefill.fullName || '', 'required')}
     ${field('Số điện thoại', 'phone', prefill.phone || '', 'required inputmode="tel"')}
