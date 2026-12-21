@@ -21,7 +21,7 @@ const addYearsIso = (iso, years) => {
 };
 const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 const esc = escapeHtml;
-const APP_VERSION = 'v53';
+const APP_VERSION = 'v54';
 
 const state = {
   fb: null,
@@ -229,6 +229,19 @@ const MONEY_FIELDS = new Set(['defaultElectricPrice','defaultWaterPrice','defaul
   'cleaningFee','deductions','otherCharges','tax','electric','water','vsmt','depreciation','serviceFee']);
 const EYE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
 const eyeBtn = () => `<button type="button" class="eye-btn" data-eye aria-label="Hiện mật khẩu">${EYE_SVG}</button>`;
+document.addEventListener('submit', (event) => {
+  const form = event.target;
+  if (form.dataset.submitting) { event.preventDefault(); event.stopImmediatePropagation(); return; }
+  form.dataset.submitting = '1';
+  form.querySelectorAll('button[type="submit"], button:not([type])').forEach((b) => {
+    b.disabled = true; b.dataset.label = b.textContent; b.textContent = 'Đang lưu…';
+  });
+  setTimeout(() => { if (document.body.contains(form)) {
+    delete form.dataset.submitting;
+    form.querySelectorAll('button:disabled').forEach((b) => { b.disabled = false;
+      if (b.dataset.label) b.textContent = b.dataset.label; });
+  } }, 15000);
+}, true);
 document.addEventListener('click', async (event) => {
   const cp = event.target.closest('[data-copy-phone]');
   if (cp) { try { await navigator.clipboard.writeText(cp.dataset.copyPhone); toast('Đã copy số điện thoại ' + cp.dataset.copyPhone); }

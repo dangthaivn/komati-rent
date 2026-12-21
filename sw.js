@@ -1,4 +1,4 @@
-const CACHE = 'komati-rent-v53';
+const CACHE = 'komati-rent-v54';
 const ASSETS = ['./', './index.html', './css/app.css', './js/app.js', './js/logic.js', './js/firebase-config.js', './manifest.webmanifest', './icons/icon-192.png', './data/vn-admin.json'];
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
